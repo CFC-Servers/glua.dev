@@ -1,0 +1,10 @@
+# Copy to .dev.vars (gitignored) for wrangler dev. The Turnstile value is
+# Cloudflare's public always-passes test secret, which pairs with the test
+# sitekey vite falls back to in dev builds
+TURNSTILE_SECRET=1x0000000000000000000000000000000AA
+
+# Dev-only session signing key. The GitHub values belong to the glua.dev OAuth
+# app, which also lists http://localhost:8799/auth/callback as a redirect URI
+SESSION_SECRET=dev-session-secret
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=

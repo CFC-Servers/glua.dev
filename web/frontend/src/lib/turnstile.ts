@@ -31,10 +31,12 @@ export function loadTurnstile(): Promise<TurnstileApi> {
       resolve(window.turnstile);
       return;
     }
+
     window.__onTurnstileLoad = () => {
       if (window.turnstile) resolve(window.turnstile);
       else reject(new Error("Turnstile script loaded but window.turnstile is missing"));
     };
+
     const script = document.createElement("script");
     script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=__onTurnstileLoad";
     script.defer = true;
@@ -42,7 +44,9 @@ export function loadTurnstile(): Promise<TurnstileApi> {
       loader = null;
       reject(new Error("Failed to load the Turnstile script"));
     };
+
     document.head.appendChild(script);
   });
+
   return loader;
 }

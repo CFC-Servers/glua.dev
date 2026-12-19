@@ -31,9 +31,11 @@ export async function verifyTurnstileToken(secret: string, request: Request): Pr
       body,
       signal: AbortSignal.timeout(10_000),
     });
+
     if (!response.ok) {
       return { ok: false, reason: `siteverify-http-${response.status}` };
     }
+
     result = await response.json();
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -44,5 +46,6 @@ export async function verifyTurnstileToken(secret: string, request: Request): Pr
   if (!result.success) {
     return { ok: false, reason: result["error-codes"]?.join(",") || "rejected" };
   }
+
   return { ok: true };
 }

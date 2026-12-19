@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, afterUpdate } from "svelte";
+  import Account from "./components/Account.svelte";
   import Modal from "./components/Modal.svelte";
   import IPLimited from "./components/IPLimited.svelte";
   import Console from "./components/Console.svelte";
@@ -9,7 +10,8 @@
 
   let sessionId: string | null = null;
   let socket: WebSocket | null = null;
-  let view: "modal" | "loading" | "not-found" | "console" | "ip-limited" = "modal";
+  let view: "modal" | "loading" | "not-found" | "console" | "ip-limited" | "account" =
+    window.location.pathname === "/account" ? "account" : "modal";
   let ipLimit = 2;
   let readonlyLogs: string | null = null;
   let editorPanel: HTMLElement;
@@ -151,7 +153,9 @@
 
 <ScriptViewer />
 <main class="flex flex-row h-dvh overflow-hidden relative">
-  {#if view === "ip-limited"}
+  {#if view === "account"}
+    <Account />
+  {:else if view === "ip-limited"}
     <IPLimited limit={ipLimit} />
   {:else if view === "modal"}
     <Modal on:startsession={(e) => connectWebSocket(e.detail.sessionId, e.detail.sessionType)} on:iplimited={(e) => { ipLimit = e.detail.limit; view = "ip-limited"; }} />

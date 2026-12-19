@@ -14,6 +14,9 @@ export interface Env {
   /** Stores session logs and script history */
   LOG_BUCKET: R2Bucket;
 
+  /** Static frontend assets, used as the SPA fallback for unmatched paths */
+  ASSETS: Fetcher;
+
   /** When set, fires Discord webhook notifications for observability */
   DISCORD_WEBHOOK_URL?: string;
 
@@ -22,4 +25,14 @@ export interface Env {
 
   /** Turnstile secret for siteverify, session requests are refused when unset */
   TURNSTILE_SECRET?: string;
+
+  /** Accounts and API keys for the service-wide identity layer */
+  ACCOUNT_DB: D1Database;
+
+  /** GitHub OAuth app credentials, account routes 503 when unset */
+  GITHUB_CLIENT_ID?: string;
+  GITHUB_CLIENT_SECRET?: string;
+
+  /** HMAC key for signing session cookies, account routes 503 when unset */
+  SESSION_SECRET?: string;
 }

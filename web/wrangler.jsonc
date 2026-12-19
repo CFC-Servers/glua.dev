@@ -5,11 +5,22 @@
     "logpush": true,
     "compatibility_date": "2025-06-20",
     "assets": {
-        "directory": "./frontend/dist"
+        "directory": "./frontend/dist",
+        "binding": "ASSETS",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api/*", "/auth/*", "/ws/*"]
     },
     "observability": {
         "enabled": true
     },
+    "d1_databases": [
+        {
+            "binding": "ACCOUNT_DB",
+            "database_name": "glua-accounts",
+            "database_id": "8c8b2774-fe1c-4744-8f8e-187aba30a1a2",
+            "migrations_dir": "migrations"
+        }
+    ],
     "r2_buckets": [
         {
             "binding": "LOG_BUCKET",
