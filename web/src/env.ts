@@ -19,4 +19,7 @@ export interface Env {
 
   /** Bearer token required to call /api/broadcast, matches GLUA_BROADCAST_TOKEN in .env */
   BROADCAST_TOKEN?: string;
+
+  /** Turnstile secret for siteverify, session requests are refused when unset */
+  TURNSTILE_SECRET?: string;
 }

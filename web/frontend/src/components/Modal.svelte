@@ -1,5 +1,9 @@
 <script lang="ts">
-    import { createEventDispatcher } from "svelte";
+    import { TURNSTILE_TOKEN_HEADER } from "@glua/shared";
+    import { createEventDispatcher, onDestroy, onMount } from "svelte";
+    import { loadTurnstile } from "../lib/turnstile";
+
+    declare const __TURNSTILE_SITEKEY__: string;
 
     const dispatch = createEventDispatcher();
 
@@ -7,12 +11,63 @@
     let inQueue = false;
     let queuePosition = "...";
 
+    let turnstileContainer: HTMLDivElement;
+    let turnstileToken: string | null = null;
+    let turnstileWidgetId: string | null = null;
+
+    onMount(async () => {
+        try {
+            const turnstile = await loadTurnstile();
+            turnstileWidgetId = turnstile.render(turnstileContainer, {
+                sitekey: __TURNSTILE_SITEKEY__,
+                theme: "dark",
+                appearance: "interaction-only",
+                action: "request-session",
+                callback: (token) => {
+                    turnstileToken = token;
+                },
+                "expired-callback": () => void resetTurnstile(),
+                "error-callback": () => {
+                    turnstileToken = null;
+                },
+            });
+        } catch (e) {
+            console.error("Failed to set up Turnstile:", e);
+            queueError = "Couldn't load the verification check. Refresh and try again.";
+        }
+    });
+
+    onDestroy(() => {
+        if (turnstileWidgetId !== null) {
+            window.turnstile?.remove(turnstileWidgetId);
+        }
+    });
+
+    // Tokens are single-use, so every attempt (success or not) consumes one
+    async function resetTurnstile() {
+        turnstileToken = null;
+        if (turnstileWidgetId === null) return;
+        try {
+            const turnstile = await loadTurnstile();
+            turnstile.reset(turnstileWidgetId);
+        } catch (e) {
+            // The widget may already be gone if the modal unmounted mid-reset
+            console.warn("Turnstile reset failed:", e);
+        }
+    }
+
     async function requestSession() {
+        const token = turnstileToken;
+        if (!token) return;
+
         inQueue = true;
         queuePosition = "Connecting...";
 
         try {
-            const response = await fetch(`/api/request-session?type=${containerType}`, { method: "POST" });
+            const response = await fetch(`/api/request-session?type=${containerType}`, {
+                method: "POST",
+                headers: { [TURNSTILE_TOKEN_HEADER]: token },
+            });
             // Non-JSON error pages (e.g. a Cloudflare 5xx HTML) fall through to
             // the unknown-status branch below and surface a friendly error
             const data = await response.json().catch(() => ({}));
@@ -33,11 +88,17 @@
             }
 
             inQueue = false;
-            queueError = "Couldn't start a session. Please try again in a moment.";
+            if (data.status === "TURNSTILE_FAILED") {
+                queueError = "Verification failed. Give it a second and try again.";
+            } else {
+                queueError = "Couldn't start a session. Please try again in a moment.";
+            }
         } catch (e) {
             console.error("Failed to request session:", e);
             inQueue = false;
             queueError = "Couldn't reach the server. Check your connection and try again.";
+        } finally {
+            if (!inQueue) void resetTurnstile();
         }
     }
 
@@ -95,10 +156,13 @@
                         <option value="dev">Dev</option>
                     </select>
                 </div>
+                <div bind:this={turnstileContainer}></div>
                 {#if queueError}
                     <p class="text-red-400 text-sm mb-4">{queueError}</p>
                 {/if}
-                <button on:click={() => { queueError = ""; requestSession(); }} class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-8 rounded-lg transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-gray-800 focus:ring-indigo-400 disabled:bg-gray-500 disabled:cursor-wait">Start</button>
+                <button on:click={() => { queueError = ""; requestSession(); }} disabled={!turnstileToken} class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-8 rounded-lg transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-gray-800 focus:ring-indigo-400 disabled:bg-gray-500 disabled:cursor-wait">
+                    {turnstileToken || queueError ? "Start" : "Verifying..."}
+                </button>
             </div>
         {:else}
             <div>

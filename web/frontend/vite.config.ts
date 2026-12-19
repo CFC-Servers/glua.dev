@@ -15,14 +15,27 @@ function resolveCommitSha(): string {
 
 const commitSha = resolveCommitSha()
 
-export default defineConfig({
+// Always-passes test sitekey, pairs with the test secret in ../.dev.vars
+const TURNSTILE_TEST_SITEKEY = "1x00000000000000000000AA"
+
+function resolveTurnstileSitekey(mode: string): string {
+  const sitekey = process.env.VITE_TURNSTILE_SITEKEY
+  if (sitekey) return sitekey
+  if (mode === "production") {
+    throw new Error("VITE_TURNSTILE_SITEKEY is not set; production builds must not ship the test sitekey")
+  }
+  return TURNSTILE_TEST_SITEKEY
+}
+
+export default defineConfig(({ mode }) => ({
   plugins: [svelte(), tailwindcss()],
   define: {
     __COMMIT_SHA__: JSON.stringify(commitSha),
+    __TURNSTILE_SITEKEY__: JSON.stringify(resolveTurnstileSitekey(mode)),
   },
   resolve: {
     alias: {
       "@glua/shared": path.resolve(__dirname, "../shared"),
     },
   },
-})
+}))
