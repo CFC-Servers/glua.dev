@@ -13,8 +13,14 @@ export interface ResolvedTicket {
   createdAt: number;
 }
 
+export type SessionOrigin = "web" | "mcp";
+
 export interface ActiveSession {
   type: SessionType;
   ip: string;
   createdAt: number;
+  /** Sessions persisted before origins existed have no value and count as web */
+  origin?: SessionOrigin;
+  /** The API key that opened the session, set only when origin is mcp */
+  keyId?: string;
 }

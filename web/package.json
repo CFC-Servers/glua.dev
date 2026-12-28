@@ -10,6 +10,8 @@
 		"deploy-prod": "node --env-file=.env scripts/deploy-prod.mjs",
 		"prod-alert": "node --env-file=.env scripts/prod-alert.mjs",
 		"dev": "wrangler dev",
+		"dev:mcp": "wrangler dev -c wrangler.mcp.jsonc --port 8976",
+		"deploy:mcp": "wrangler deploy -c wrangler.mcp.jsonc",
 		"start": "wrangler dev",
 		"dev:frontend": "npm run dev --prefix frontend",
 		"build": "npm run build --prefix frontend",
@@ -26,6 +28,9 @@
 		"wrangler": "^4.80.0"
 	},
 	"dependencies": {
-		"@cloudflare/containers": "^0.0.13"
+		"@cloudflare/containers": "^0.0.13",
+		"@modelcontextprotocol/server": "^2.4.0",
+		"agents": "^0.37.1",
+		"zod": "^4.6.7"
 	}
 }

@@ -4,7 +4,7 @@ export { GmodDev, GmodPrerelease, GmodPublic, GmodSixtyFour } from "./session/br
 import { handleAccountRoute, isAccountRoute } from "./accounts/routes";
 import type { Env } from "./env";
 import { verifyTurnstileToken } from "./turnstile";
-import { withObsHeader } from "./utils";
+import { managerStub, sessionStub, withObsHeader } from "./utils";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -31,8 +31,7 @@ export default {
         }
       }
 
-      const manager = env.SESSION_MANAGER.get(env.SESSION_MANAGER.idFromName("global-queue"));
-      return manager.fetch(forwarded);
+      return managerStub(env).fetch(forwarded);
     }
 
     if (url.pathname.startsWith("/ws/")) {
@@ -42,23 +41,7 @@ export default {
         return new Response("Missing 'session' param for WebSocket", { status: 400 });
       }
 
-      let sessionBinding: DurableObjectNamespace;
-      switch (branch) {
-        case "sixty-four":
-          sessionBinding = env.GMOD_SIXTYFOUR;
-          break;
-        case "prerelease":
-          sessionBinding = env.GMOD_PRERELEASE;
-          break;
-        case "dev":
-          sessionBinding = env.GMOD_DEV;
-          break;
-        default:
-          sessionBinding = env.GMOD_PUBLIC;
-      }
-
-      const stub = sessionBinding.get(sessionBinding.idFromName(sessionId));
-      return stub.fetch(forwarded);
+      return sessionStub(env, branch, sessionId).fetch(forwarded);
     }
 
     // SPA fallback so client-routed pages like /account survive a refresh

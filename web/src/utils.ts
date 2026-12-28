@@ -1,9 +1,48 @@
+import type { SessionType } from "@glua/shared";
 import { extractRequestContext, OBS_CONTEXT_HEADER, serializeContext } from "./observability";
+import type { SessionManager } from "./queue/manager";
+import type { BaseSession } from "./session/base";
 
 export async function hashIP(ip: string): Promise<string> {
   const data = new TextEncoder().encode(ip);
   const hash = await crypto.subtle.digest("SHA-256", data);
   return btoa(String.fromCharCode(...new Uint8Array(hash)));
+}
+
+export async function sha256Hex(value: string): Promise<string> {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+interface SessionBindings {
+  GMOD_PUBLIC: DurableObjectNamespace<BaseSession>;
+  GMOD_SIXTYFOUR: DurableObjectNamespace<BaseSession>;
+  GMOD_PRERELEASE: DurableObjectNamespace<BaseSession>;
+  GMOD_DEV: DurableObjectNamespace<BaseSession>;
+}
+
+const TYPE_TO_BINDING: Record<SessionType, keyof SessionBindings> = {
+  public: "GMOD_PUBLIC",
+  "sixty-four": "GMOD_SIXTYFOUR",
+  prerelease: "GMOD_PRERELEASE",
+  dev: "GMOD_DEV",
+};
+
+/** Maps a session type to its DO namespace, unknown types fall back to public like the /ws/ router always has */
+export function bindingForType(env: SessionBindings, type: string): DurableObjectNamespace<BaseSession> {
+  return env[TYPE_TO_BINDING[type as SessionType] ?? "GMOD_PUBLIC"];
+}
+
+export function sessionStub(env: SessionBindings, type: string, sessionId: string): DurableObjectStub<BaseSession> {
+  const binding = bindingForType(env, type);
+
+  return binding.get(binding.idFromName(sessionId));
+}
+
+export function managerStub(env: {
+  SESSION_MANAGER: DurableObjectNamespace<SessionManager>;
+}): DurableObjectStub<SessionManager> {
+  return env.SESSION_MANAGER.get(env.SESSION_MANAGER.idFromName("global-queue"));
 }
 
 /**

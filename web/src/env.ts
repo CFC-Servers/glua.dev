@@ -1,12 +1,13 @@
 import type { SessionManager } from "./queue/manager";
+import type { BaseSession } from "./session/base";
 
 /** Cloudflare Worker bindings for glua.dev */
 export interface Env {
   /** Session DOs, one namespace per GMod branch */
-  GMOD_PUBLIC: DurableObjectNamespace;
-  GMOD_SIXTYFOUR: DurableObjectNamespace;
-  GMOD_PRERELEASE: DurableObjectNamespace;
-  GMOD_DEV: DurableObjectNamespace;
+  GMOD_PUBLIC: DurableObjectNamespace<BaseSession>;
+  GMOD_SIXTYFOUR: DurableObjectNamespace<BaseSession>;
+  GMOD_PRERELEASE: DurableObjectNamespace<BaseSession>;
+  GMOD_DEV: DurableObjectNamespace<BaseSession>;
 
   /** Global singleton that manages session allocation and the waiting queue */
   SESSION_MANAGER: DurableObjectNamespace<SessionManager>;

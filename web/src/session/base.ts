@@ -1,7 +1,14 @@
 import { Container } from "@cloudflare/containers";
 import type { AgentMessage, ClientMessage, ScriptEntry, ServerMessage, SessionMetadata } from "@glua/shared";
 import { MAX_SCRIPT_SIZE, MAX_SCRIPTS_PER_SESSION } from "@glua/shared";
-import { AGENT_TOKEN_HEADER, MAX_START_RETRIES, SESSION_TIMING } from "../constants";
+import {
+  AGENT_SESSION_TIMING,
+  AGENT_TOKEN_HEADER,
+  MAX_START_RETRIES,
+  SESSION_PROFILES,
+  SESSION_TIMING,
+  type SessionProfile,
+} from "../constants";
 import type { Env } from "../env";
 import {
   type CapacitySnapshot,
@@ -11,9 +18,12 @@ import {
   parseContext,
   type RequestContext,
 } from "../observability";
-import { readSessionLogs } from "../utils";
-import { CLOSED_FLAG } from "./storage-keys";
-import type { SessionState } from "./types";
+import { managerStub, readSessionLogs } from "../utils";
+import { CLOSED_FLAG, MCP_KEY_ID } from "./storage-keys";
+import type { McpResult, SessionState } from "./types";
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the escape byte is the thing being stripped
+const stripAnsi = (line: string) => line.replace(/\u001b\[[0-9;]*m/g, "");
 
 /**
  * Manages a single GMod container session
@@ -46,6 +56,11 @@ export class BaseSession extends Container<Env> {
   private agentToken?: string;
   private lastExitCode?: number;
   private lastExitReason?: string;
+  // Set when the session was opened through the MCP worker, which selects the agent profile below
+  private mcpKeyId?: string;
+  private lastActivity = 0;
+  // Live run_code calls park an array here, LOG lines are appended to each until the call removes it
+  private activeCaptures = new Set<string[]>();
 
   // Best-effort geo context, lost on DO eviction, which is fine
   // Worst case the end-session embed is missing location info
@@ -67,8 +82,11 @@ export class BaseSession extends Container<Env> {
     this.sessionMetadata = null;
 
     ctx.blockConcurrencyWhile(async () => {
-      const closed = await ctx.storage.get<boolean>(CLOSED_FLAG);
-      if (closed) this.sessionState = "CLOSED";
+      const stored = await ctx.storage.get<boolean | string>([CLOSED_FLAG, MCP_KEY_ID]);
+      if (stored.get(CLOSED_FLAG)) this.sessionState = "CLOSED";
+
+      this.mcpKeyId = stored.get(MCP_KEY_ID) as string | undefined;
+      this.lastActivity = Date.now();
     });
   }
 
@@ -99,25 +117,7 @@ export class BaseSession extends Container<Env> {
     }
 
     if (url.pathname === "/ws/browser" && this.sessionState === "NEW") {
-      this.sessionState = "PROVISIONING";
-      this.provisioningStartedAt = Date.now();
-      this.schedule(SESSION_TIMING.provisioningBudget / 1000, "checkProvisioning").catch((e) =>
-        console.error("Failed to schedule checkProvisioning:", e),
-      );
-      this.obsContext = parseContext(request.headers.get(OBS_CONTEXT_HEADER));
-      this.systemLog("\u001b[33mProvisioning container... Waiting for agent connection.\u001b[0m");
-
-      void (async () => {
-        const capacity = await this.fetchCapacitySnapshot();
-        await notify.sessionStarted(this.env, {
-          sessionId,
-          branch: this.branch,
-          context: this.obsContext ?? { ip: "unknown" },
-          capacity,
-        });
-      })();
-
-      void this.startContainer(sessionId);
+      this.beginProvisioning(sessionId, parseContext(request.headers.get(OBS_CONTEXT_HEADER)));
     }
 
     const [client, server] = Object.values(new WebSocketPair());
@@ -131,6 +131,125 @@ export class BaseSession extends Container<Env> {
     }
 
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  private beginProvisioning(sessionId: string, context: RequestContext | undefined): void {
+    this.sessionState = "PROVISIONING";
+    this.provisioningStartedAt = Date.now();
+    this.schedule(SESSION_TIMING.provisioningBudget / 1000, "checkProvisioning").catch((e) =>
+      console.error("Failed to schedule checkProvisioning:", e),
+    );
+    this.obsContext = context;
+    this.systemLog("\u001b[33mProvisioning container... Waiting for agent connection.\u001b[0m");
+
+    void (async () => {
+      const capacity = await this.fetchCapacitySnapshot();
+      await notify.sessionStarted(this.env, {
+        sessionId,
+        branch: this.branch,
+        context: this.obsContext ?? { ip: "unknown" },
+        capacity,
+      });
+    })();
+
+    void this.startContainer(sessionId);
+  }
+
+  // ── MCP session RPC ──
+  //
+  // Called over typed DO stubs from the MCP worker, there is no HTTP surface to these
+  // Every call carries the API key id that opened the session, a mismatch is refused
+
+  async mcpStart(keyId: string): Promise<McpResult<{ state: SessionState }>> {
+    if (this.sessionState === "CLOSED") {
+      return { ok: false, error: "Session already closed" };
+    }
+
+    if (this.sessionState === "NEW") {
+      this.mcpKeyId = keyId;
+      this.lastActivity = Date.now();
+      await this.ctx.storage.put(MCP_KEY_ID, keyId);
+      this.beginProvisioning(this.sessionId, undefined);
+    } else if (keyId !== this.mcpKeyId) {
+      return { ok: false, error: "Key does not own this session" };
+    }
+
+    return { ok: true, state: this.sessionState };
+  }
+
+  async mcpStatus(keyId: string): Promise<McpResult<{ state: SessionState; endTime: number | null }>> {
+    return this.mcpDenied(keyId) ?? { ok: true, state: this.sessionState, endTime: this.sessionEndTime ?? null };
+  }
+
+  async mcpRun(keyId: string, code: string, name?: string): Promise<McpResult<{ output: string; timedOut: boolean }>> {
+    const denied = this.mcpDenied(keyId);
+    if (denied) return denied;
+
+    if (code.length === 0) {
+      return { ok: false, error: "Missing code" };
+    }
+
+    if (this.sessionState !== "ACTIVE" || this.containerSocket?.readyState !== WebSocket.OPEN) {
+      return { ok: false, error: `Session is not ready (state: ${this.sessionState})` };
+    }
+
+    const recorded = this.recordScript(name, code);
+    if (!recorded.ok) {
+      return { ok: false, error: recorded.error };
+    }
+
+    this.lastActivity = Date.now();
+
+    const captured: string[] = [];
+    this.activeCaptures.add(captured);
+
+    try {
+      this.containerSocket.send(JSON.stringify({ type: "SCRIPT", payload: { name: recorded.name, content: code } }));
+      const timedOut = await this.collectUntilQuiet(captured);
+
+      return { ok: true, output: captured.map(stripAnsi).join("\n"), timedOut };
+    } finally {
+      this.activeCaptures.delete(captured);
+    }
+  }
+
+  async mcpClose(keyId: string): Promise<McpResult> {
+    const denied = this.mcpDenied(keyId);
+    if (denied) return denied;
+
+    if (this.sessionState !== "CLOSED") await this.closeSession("clean");
+
+    return { ok: true };
+  }
+
+  private mcpDenied(keyId: string): { ok: false; error: string } | null {
+    if (this.mcpKeyId === undefined || keyId !== this.mcpKeyId) {
+      return { ok: false, error: "No session with that id for this key. It may have expired, start a new one." };
+    }
+
+    return null;
+  }
+
+  /** Resolves once the console has stayed quiet for runQuietMs, true means runMaxMs elapsed with output still flowing */
+  private async collectUntilQuiet(captured: string[]): Promise<boolean> {
+    const startedAt = Date.now();
+    let lastCount = 0;
+    let lastChangeAt = startedAt;
+
+    while (this.sessionState === "ACTIVE") {
+      await scheduler.wait(200);
+
+      const now = Date.now();
+      if (captured.length !== lastCount) {
+        lastCount = captured.length;
+        lastChangeAt = now;
+      }
+
+      if (now - lastChangeAt >= AGENT_SESSION_TIMING.runQuietMs) return false;
+      if (now - startedAt >= AGENT_SESSION_TIMING.runMaxMs) return true;
+    }
+
+    return false;
   }
 
   // ── Agent (container) connection ──
@@ -160,7 +279,9 @@ export class BaseSession extends Container<Env> {
     this.containerSocket = ws;
     this.sessionState = "ACTIVE";
 
-    this.sessionDuration = SESSION_TIMING.duration;
+    this.sessionDuration = this.profile.duration;
+    // The idle clock starts at activation, provisioning time must not count against idleLimit
+    this.lastActivity = Date.now();
     this.sessionEndTime = Date.now() + this.sessionDuration;
     this.broadcast({ type: "SESSION_TIMER", payload: this.timerPayload() });
     this.systemLog("\u001b[32mAgent connected. Session is live.\u001b[0m");
@@ -193,6 +314,7 @@ export class BaseSession extends Container<Env> {
     if (typeof body.message !== "string" || body.message.length === 0) {
       return new Response("Missing message", { status: 400 });
     }
+
     this.broadcast({ type: "SYSTEM_NOTICE", payload: { message: body.message } });
     return new Response("ok");
   }
@@ -269,6 +391,7 @@ export class BaseSession extends Container<Env> {
           AGENT_TOKEN: this.agentToken,
         },
       });
+
       this.systemLog("\u001b[33mContainer started. Waiting for agent...\u001b[0m");
     } catch (e) {
       console.error("Container start error:", e);
@@ -319,7 +442,7 @@ export class BaseSession extends Container<Env> {
     // failing sessions never reach an activityTick flush, so persist now
     await this.flushLogsToR2();
 
-    await new Promise((r) => setTimeout(r, 2000));
+    await scheduler.wait(2000);
     void this.startContainer(this.sessionId);
   }
 
@@ -337,6 +460,7 @@ export class BaseSession extends Container<Env> {
             "We just pushed an update to glua.dev. We can't hot-swap running sessions (yet), so yours had to be closed — sorry about that 🥀 Start a new one to pick up where you left off!",
         },
       });
+
       await this.closeSession("deploy_rollout");
       return;
     }
@@ -363,6 +487,7 @@ export class BaseSession extends Container<Env> {
           const lines = Array.isArray(message.payload) ? message.payload : [String(message.payload)];
           this.logBuffer.push(...lines);
           this.logLineCount += lines.length;
+          for (const capture of this.activeCaptures) capture.push(...lines);
           this.broadcast({ type: "LOGS", payload: lines });
           break;
         }
@@ -378,6 +503,7 @@ export class BaseSession extends Container<Env> {
               containerTag: p.containerTag,
               startedAt: Date.now(),
             };
+
             this.broadcast({ type: "CONTEXT_UPDATE", payload: this.sessionMetadata });
           }
           break;
@@ -413,23 +539,11 @@ export class BaseSession extends Container<Env> {
       if (this.containerSocket?.readyState !== WebSocket.OPEN) return;
 
       if (message.type === "SCRIPT") {
-        const content = message.payload.content ?? "";
-        if (content.length > MAX_SCRIPT_SIZE) {
-          this.broadcast({ type: "LOGS", payload: ["\u001b[31mScript too large (max 64KB).\u001b[0m"] });
+        const recorded = this.recordScript(message.payload.name, message.payload.content ?? "");
+        if (!recorded.ok) {
+          this.broadcast({ type: "LOGS", payload: [`\u001b[31m${recorded.error}.\u001b[0m`] });
           return;
         }
-        if (this.scriptCount >= MAX_SCRIPTS_PER_SESSION) {
-          this.broadcast({ type: "LOGS", payload: ["\u001b[31mScript limit reached (max 50 per session).\u001b[0m"] });
-          return;
-        }
-        this.scriptCount++;
-        const cleanName = (message.payload.name || "script").replace(/[^a-zA-Z0-9_-]/g, "_");
-        const resolvedName = `${cleanName}_${this.scriptCount}.lua`;
-        this.scriptBuffer[resolvedName] = { content, logLine: this.logLineCount };
-        this.broadcast({
-          type: "SCRIPT_EXECUTED",
-          payload: { name: resolvedName, content, logLine: this.logLineCount },
-        });
       }
 
       this.containerSocket.send(JSON.stringify(message));
@@ -438,12 +552,38 @@ export class BaseSession extends Container<Env> {
     }
   }
 
+  /** Script-count and size bookkeeping shared by the browser SCRIPT path and MCP run_code */
+  private recordScript(
+    name: string | undefined,
+    content: string,
+  ): { ok: true; name: string } | { ok: false; error: string } {
+    if (content.length > MAX_SCRIPT_SIZE) {
+      return { ok: false, error: "Script too large (max 64KB)" };
+    }
+
+    if (this.scriptCount >= MAX_SCRIPTS_PER_SESSION) {
+      return { ok: false, error: `Script limit reached (max ${MAX_SCRIPTS_PER_SESSION} per session)` };
+    }
+
+    this.scriptCount++;
+    const cleanName = (name || "script").replace(/[^a-zA-Z0-9_-]/g, "_");
+    const resolvedName = `${cleanName}_${this.scriptCount}.lua`;
+    this.scriptBuffer[resolvedName] = { content, logLine: this.logLineCount };
+    this.broadcast({
+      type: "SCRIPT_EXECUTED",
+      payload: { name: resolvedName, content, logLine: this.logLineCount },
+    });
+
+    return { ok: true, name: resolvedName };
+  }
+
   // ── Session timer ──
 
   private timerPayload() {
     if (this.sessionEndTime === undefined || this.sessionDuration === undefined) {
       throw new Error("timerPayload called before session became active");
     }
+
     return {
       endTime: this.sessionEndTime,
       duration: this.sessionDuration,
@@ -453,7 +593,7 @@ export class BaseSession extends Container<Env> {
 
   private handleExtensionRequest() {
     if (!this.sessionEndTime || !this.sessionDuration || this.sessionState !== "ACTIVE") return;
-    if (this.extensionGranted) return;
+    if (this.extensionGranted || !this.profile.extensions) return;
 
     const remaining = this.sessionEndTime - Date.now();
     if (remaining > SESSION_TIMING.extensionThreshold) return;
@@ -491,12 +631,14 @@ export class BaseSession extends Container<Env> {
         /* fall through to the synthesized record below */
       }
     }
+
     this.sessionMetadata ??= {
       branch: this.branch,
       gameVersion: "unknown",
       containerTag: "unknown",
       startedAt: this.provisioningStartedAt ?? endedAt,
     };
+
     this.sessionMetadata.endedAt = endedAt;
     this.sessionMetadata.closeReason = reason;
 
@@ -507,6 +649,7 @@ export class BaseSession extends Container<Env> {
         /* socket already closed */
       }
     }
+
     this.containerSocket = null;
 
     this.broadcast({ type: "SESSION_CLOSED" });
@@ -553,8 +696,7 @@ export class BaseSession extends Container<Env> {
 
   private async notifyQueueManagerOfClosure() {
     try {
-      const manager = this.env.SESSION_MANAGER.get(this.env.SESSION_MANAGER.idFromName("global-queue"));
-      await manager.sessionClosed(this.sessionId);
+      await managerStub(this.env).sessionClosed(this.sessionId);
     } catch (e) {
       console.error("Failed to notify queue manager:", e);
     }
@@ -572,6 +714,12 @@ export class BaseSession extends Container<Env> {
    */
   async activityTick() {
     if (this.sessionState !== "ACTIVE") return;
+
+    const idleLimit = this.profile.idleLimit;
+    if (idleLimit !== null && Date.now() - this.lastActivity > idleLimit) {
+      await this.closeSession("idle_timeout");
+      return;
+    }
 
     try {
       await this.flushLogsToR2();
@@ -663,9 +811,11 @@ export class BaseSession extends Container<Env> {
         metadata: null,
         scripts: {},
       };
+
       if (existing) {
         session = JSON.parse(await existing.text());
       }
+
       if (this.sessionMetadata) {
         session.metadata = this.sessionMetadata;
       }
@@ -690,8 +840,9 @@ export class BaseSession extends Container<Env> {
 
   private async fetchCapacitySnapshot(): Promise<CapacitySnapshot | undefined> {
     try {
-      const manager = this.env.SESSION_MANAGER.get(this.env.SESSION_MANAGER.idFromName("global-queue"));
-      const res = await manager.fetch(`http://do/internal/capacity?branch=${encodeURIComponent(this.branch)}`);
+      const res = await managerStub(this.env).fetch(
+        `http://do/internal/capacity?branch=${encodeURIComponent(this.branch)}`,
+      );
       if (!res.ok) return undefined;
       return await res.json<CapacitySnapshot>();
     } catch (e) {
@@ -713,6 +864,10 @@ export class BaseSession extends Container<Env> {
     const b = new TextEncoder().encode(this.agentToken);
     if (a.byteLength !== b.byteLength) return false;
     return crypto.subtle.timingSafeEqual(a, b);
+  }
+
+  private get profile(): SessionProfile {
+    return this.mcpKeyId ? SESSION_PROFILES.mcp : SESSION_PROFILES.web;
   }
 
   private get sessionId(): string {

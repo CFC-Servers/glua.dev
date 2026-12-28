@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import { sha256Hex } from "../utils";
 import { exchangeCodeForToken, fetchGithubUser, type GithubUser, githubAuthorizeUrl } from "./github";
 import {
   base64url,
@@ -24,11 +25,6 @@ interface KeyRow {
   label: string | null;
   created_at: number;
   last_used_at: number | null;
-}
-
-async function sha256Hex(value: string): Promise<string> {
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export function isAccountRoute(pathname: string): boolean {

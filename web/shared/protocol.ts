@@ -43,7 +43,8 @@ export type CloseReason =
   | "container_start_failed"
   | "agent_ws_close"
   | "agent_ws_error"
-  | "deploy_rollout";
+  | "deploy_rollout"
+  | "idle_timeout";
 
 export interface SessionMetadata {
   branch: string;

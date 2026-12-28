@@ -129,6 +129,7 @@ const CLOSE_REASON_DISPLAY: Record<CloseReason, { label: string; icon: string; a
   agent_ws_close: { label: "agent ws closed", icon: "⚠", ansiCode: "2;33", color: COLORS.warning },
   agent_ws_error: { label: "agent ws errored", icon: "⚠", ansiCode: "2;33", color: COLORS.warning },
   deploy_rollout: { label: "deploy rollout", icon: "🚀", ansiCode: "2;36", color: COLORS.info },
+  idle_timeout: { label: "idle timeout", icon: "💤", ansiCode: "2;33", color: COLORS.warning },
 };
 
 export function buildSessionStartedEmbed(e: SessionStartedEvent): DiscordEmbed {

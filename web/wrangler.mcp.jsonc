@@ -1,0 +1,32 @@
+{
+    "$schema": "node_modules/wrangler/config-schema.json",
+    "name": "glua-mcp",
+    "main": "src/mcp/index.ts",
+    "compatibility_date": "2025-06-20",
+    "compatibility_flags": ["nodejs_compat"],
+    "observability": {
+        "enabled": true
+    },
+    "routes": [
+        {
+            "pattern": "mcp.glua.dev",
+            "custom_domain": true
+        }
+    ],
+    "d1_databases": [
+        {
+            "binding": "ACCOUNT_DB",
+            "database_name": "glua-accounts",
+            "database_id": "8c8b2774-fe1c-4744-8f8e-187aba30a1a2"
+        }
+    ],
+    "durable_objects": {
+        "bindings": [
+            { "name": "SESSION_MANAGER", "class_name": "SessionManager", "script_name": "glua-dev" },
+            { "name": "GMOD_PUBLIC", "class_name": "GmodPublic", "script_name": "glua-dev" },
+            { "name": "GMOD_SIXTYFOUR", "class_name": "GmodSixtyFour", "script_name": "glua-dev" },
+            { "name": "GMOD_PRERELEASE", "class_name": "GmodPrerelease", "script_name": "glua-dev" },
+            { "name": "GMOD_DEV", "class_name": "GmodDev", "script_name": "glua-dev" }
+        ]
+    }
+}

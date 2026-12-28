@@ -1,10 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
 import type { SessionType } from "@glua/shared";
 import { MAX_SESSIONS_PER_IP, VALID_SESSION_TYPES } from "@glua/shared";
-import { CAPACITY, QUEUE_TIMING, SESSION_TIMING } from "../constants";
+import { AGENT_CAPACITY, CAPACITY, QUEUE_TIMING, SESSION_TIMING } from "../constants";
 import type { Env } from "../env";
 import { type CapacitySnapshot, notify, OBS_CONTEXT_HEADER, parseContext } from "../observability";
-import { hashIP, readSessionLogs } from "../utils";
+import { hashIP, readSessionLogs, sessionStub } from "../utils";
 import {
   QUEUE_PREFIX,
   queueKey,
@@ -15,9 +15,11 @@ import {
   stripResolvedPrefix,
   stripSessionPrefix,
 } from "./storage-keys";
-import type { ActiveSession, QueueEntry, ResolvedTicket } from "./types";
+import type { ActiveSession, QueueEntry, ResolvedTicket, SessionOrigin } from "./types";
 
 const STALE_SESSION_CUTOFF = SESSION_TIMING.hardLimit + 60_000;
+
+const POOL_MAX: Record<SessionOrigin, number> = { web: CAPACITY.maxTotal, mcp: AGENT_CAPACITY.maxTotal };
 
 /**
  * Global singleton that manages session allocation and the waiting queue
@@ -46,8 +48,11 @@ export class SessionManager extends DurableObject<Env> {
           type: (value.type ?? "public") as SessionType,
           ip: value.ip ?? "unknown",
           createdAt: value.createdAt ?? 0,
+          origin: value.origin,
+          keyId: value.keyId,
         });
       }
+
       this.pruneStaleSessions();
 
       const now = Date.now();
@@ -120,9 +125,7 @@ export class SessionManager extends DurableObject<Env> {
     const entries = Array.from(this.activeSessions.entries());
     const results = await Promise.allSettled(
       entries.map(async ([sessionId, entry]) => {
-        const binding = this.bindingForType(entry.type);
-        if (!binding) return;
-        const stub = binding.get(binding.idFromName(sessionId));
+        const stub = sessionStub(this.env, entry.type, sessionId);
         await stub.fetch("http://do/internal/broadcast", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -133,21 +136,6 @@ export class SessionManager extends DurableObject<Env> {
 
     const delivered = results.filter((r) => r.status === "fulfilled").length;
     return Response.json({ sessions: entries.length, delivered });
-  }
-
-  private bindingForType(type: SessionType): DurableObjectNamespace | null {
-    switch (type) {
-      case "public":
-        return this.env.GMOD_PUBLIC;
-      case "sixty-four":
-        return this.env.GMOD_SIXTYFOUR;
-      case "prerelease":
-        return this.env.GMOD_PRERELEASE;
-      case "dev":
-        return this.env.GMOD_DEV;
-      default:
-        return null;
-    }
   }
 
   // ── Route handlers ──
@@ -183,9 +171,10 @@ export class SessionManager extends DurableObject<Env> {
         }),
       );
     }
+
     const clientIP = rawIP ? await hashIP(rawIP) : "unknown";
 
-    if (clientIP !== "unknown" && this.activeSessionCountForIP(clientIP) >= MAX_SESSIONS_PER_IP) {
+    if (clientIP !== "unknown" && this.countWhere((e) => e.ip === clientIP) >= MAX_SESSIONS_PER_IP) {
       const obsContext = parseContext(request.headers.get(OBS_CONTEXT_HEADER));
       this.notifyAsync(
         notify.warning(this.env, {
@@ -197,7 +186,7 @@ export class SessionManager extends DurableObject<Env> {
       return Response.json({ status: "IP_LIMIT", limit: MAX_SESSIONS_PER_IP }, { status: 429 });
     }
 
-    if (this.hasCapacity(sessionType)) {
+    if (this.hasCapacity(sessionType, "web")) {
       const sessionId = crypto.randomUUID();
       await this.persistSession(sessionId, sessionType, clientIP);
       return Response.json({ status: "READY", sessionId });
@@ -223,6 +212,26 @@ export class SessionManager extends DurableObject<Env> {
     }
 
     return Response.json({ status: "QUEUED", ticketId, position }, { status: 202 });
+  }
+
+  /** Session requests from the MCP worker over RPC: agents draw from their own small pool and never queue */
+  async requestMcpSession(
+    type: SessionType,
+    keyId: string,
+    maxConcurrent: number,
+  ): Promise<{ status: "READY"; sessionId: string } | { status: "KEY_CONCURRENT_LIMIT" } | { status: "AT_CAPACITY" }> {
+    if (!this.hasCapacity(type, "mcp")) {
+      return { status: "AT_CAPACITY" };
+    }
+
+    if (this.countWhere((e) => e.keyId === keyId) >= maxConcurrent) {
+      return { status: "KEY_CONCURRENT_LIMIT" };
+    }
+
+    const sessionId = crypto.randomUUID();
+    await this.persistSession(sessionId, type, "mcp", { origin: "mcp", keyId });
+
+    return { status: "READY", sessionId };
   }
 
   private handleQueueStatus(url: URL): Response {
@@ -268,7 +277,7 @@ export class SessionManager extends DurableObject<Env> {
     let i = 0;
     while (i < this.waitingQueue.length) {
       const entry = this.waitingQueue[i];
-      if (!this.hasCapacity(entry.sessionType)) {
+      if (!this.hasCapacity(entry.sessionType, "web")) {
         i++;
         continue;
       }
@@ -281,6 +290,7 @@ export class SessionManager extends DurableObject<Env> {
         sessionType: entry.sessionType,
         createdAt: Date.now(),
       };
+
       this.resolvedTickets.set(entry.ticketId, resolved);
       await this.ctx.storage.put(resolvedKey(entry.ticketId), resolved);
       await this.ctx.storage.delete(queueKey(entry.ticketId));
@@ -323,35 +333,33 @@ export class SessionManager extends DurableObject<Env> {
     this.ctx.waitUntil(promise);
   }
 
-  private activeSessionCountForIP(ip: string): number {
+  private countWhere(pred: (entry: ActiveSession) => boolean): number {
     let count = 0;
     for (const entry of this.activeSessions.values()) {
-      if (entry.ip === ip) count++;
+      if (pred(entry)) count++;
     }
+
     return count;
   }
 
-  private activeCountForType(type: string): number {
-    let count = 0;
-    for (const entry of this.activeSessions.values()) {
-      if (entry.type === type) count++;
-    }
-    return count;
-  }
-
-  private hasCapacity(type: SessionType): boolean {
+  /** Web and agent sessions share the per-branch ceilings (containers are the real limit) but draw from separate total pools */
+  private hasCapacity(type: SessionType, origin: SessionOrigin): boolean {
     this.pruneStaleSessions();
-    const max = CAPACITY.maxPerType[type] ?? 2;
-    return this.activeCountForType(type) < max && this.activeSessions.size < CAPACITY.maxTotal;
+    const branchMax = CAPACITY.maxPerType[type] ?? 2;
+
+    return (
+      this.countWhere((e) => e.type === type) < branchMax &&
+      this.countWhere((e) => (e.origin ?? "web") === origin) < POOL_MAX[origin]
+    );
   }
 
   private snapshotFor(branch: string): CapacitySnapshot {
     this.pruneStaleSessions();
     return {
       branch,
-      branchUsed: this.activeCountForType(branch),
+      branchUsed: this.countWhere((e) => e.type === branch),
       branchMax: CAPACITY.maxPerType[branch as SessionType] ?? 2,
-      totalUsed: this.activeSessions.size,
+      totalUsed: this.countWhere((e) => (e.origin ?? "web") === "web"),
       totalMax: CAPACITY.maxTotal,
       queueDepth: this.waitingQueue.length,
     };
@@ -363,17 +371,24 @@ export class SessionManager extends DurableObject<Env> {
     for (const [sessionId, entry] of this.activeSessions) {
       if (entry.createdAt < cutoff) stale.push(sessionId);
     }
+
     if (stale.length === 0) return;
     for (const sessionId of stale) {
       this.activeSessions.delete(sessionId);
     }
+
     this.notifyAsync(this.ctx.storage.delete(stale.map(sessionKey)).then(() => undefined));
   }
 
   // ── Storage helpers ──
 
-  private async persistSession(sessionId: string, type: SessionType, ip: string) {
-    const entry: ActiveSession = { type, ip, createdAt: Date.now() };
+  private async persistSession(
+    sessionId: string,
+    type: SessionType,
+    ip: string,
+    extra?: Pick<ActiveSession, "origin" | "keyId">,
+  ) {
+    const entry: ActiveSession = { type, ip, createdAt: Date.now(), ...extra };
     this.activeSessions.set(sessionId, entry);
     await this.ctx.storage.put(sessionKey(sessionId), entry);
   }
@@ -394,6 +409,7 @@ export class SessionManager extends DurableObject<Env> {
         expiredKeys.push(queueKey(entry.ticketId));
         return false;
       }
+
       return true;
     });
 
