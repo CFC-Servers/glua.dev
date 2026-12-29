@@ -9,6 +9,9 @@ inputs:
   tag_name:
     description: "Tag name for the Docker image (or version tag)"
     required: true
+  code_version:
+    description: "The exact commit being built, as printed by git describe"
+    required: true
   release:
     type: boolean
     description: "Is this a full release?"
@@ -104,7 +107,8 @@ runs:
           --include-shell \
           --expose 8080 \
           --tag "$BASE:$rawVersionTag" \
-          --tag "$BASE:gamebuild-$id"
+          --tag "$BASE:gamebuild-$id" \
+          --tag "$BASE:$id-${{ inputs.code_version }}"
         echo "::notice::Docker slim took $((SECONDS - start))s"
 
         # Tag image with "0.27" if we push tag "0.27.5"

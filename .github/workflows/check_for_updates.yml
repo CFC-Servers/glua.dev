@@ -16,6 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       latest_tag: ${{ steps.latest_tag.outputs.tag_name }}
+      code_version: ${{ steps.latest_tag.outputs.code_version }}
       latest_public: ${{ steps.latest_versions.outputs.public }}
       latest_sixtyfour: ${{ steps.latest_versions.outputs.sixtyfour }}
       latest_dev: ${{ steps.latest_versions.outputs.dev }}
@@ -47,6 +48,11 @@ jobs:
 
           echo "Latest tag: $latest_tag"
           echo "tag_name=$latest_tag" >> "$GITHUB_OUTPUT"
+
+          # e.g. 0.8.0-28-ge6122b7, or just 0.8.0 on the tagged commit itself
+          code_version=$(git describe --tags --match "$latest_tag")
+          echo "Code version: $code_version"
+          echo "code_version=$code_version" >> "$GITHUB_OUTPUT"
 
       - name: Pull the steamcmd image
         run: |
@@ -193,6 +199,7 @@ jobs:
           gmod_branch: ${{ matrix.branch }}
           game_version: ${{ matrix.game_version }}
           tag_name: ${{ needs.check_updates.outputs.latest_tag }}
+          code_version: ${{ needs.check_updates.outputs.code_version }}
           release: true
           github_token: ${{ secrets.GITHUB_TOKEN }}
           cloudflare_token: ${{ secrets.CLOUDFLARE_CONTAINERS_KEY }}
