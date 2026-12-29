@@ -145,7 +145,10 @@ export class SessionManager extends DurableObject<Env> {
   private handleCapacity(url: URL): Response {
     const branch = url.searchParams.get("branch");
     if (!branch) return new Response("Missing branch", { status: 400 });
-    return Response.json(this.snapshotFor(branch));
+
+    const origin = url.searchParams.get("origin") === "mcp" ? "mcp" : "web";
+
+    return Response.json(this.snapshotFor(branch, origin));
   }
 
   private async handleRequestSession(request: Request, url: URL): Promise<Response> {
@@ -212,7 +215,7 @@ export class SessionManager extends DurableObject<Env> {
         notify.queueEntered(this.env, {
           sessionType,
           position,
-          capacity: this.snapshotFor(sessionType),
+          capacity: this.snapshotFor(sessionType, "web"),
           context: obsContext,
         }),
       );
@@ -377,14 +380,15 @@ export class SessionManager extends DurableObject<Env> {
     );
   }
 
-  private snapshotFor(branch: string): CapacitySnapshot {
+  private snapshotFor(branch: string, origin: SessionOrigin): CapacitySnapshot {
     this.pruneStaleSessions();
     return {
       branch,
+      origin,
       branchUsed: this.countWhere((e) => e.type === branch),
       branchMax: CAPACITY.maxPerType[branch as SessionType] ?? 2,
-      totalUsed: this.countWhere((e) => (e.origin ?? "web") === "web"),
-      totalMax: CAPACITY.maxTotal,
+      totalUsed: this.countWhere((e) => (e.origin ?? "web") === origin),
+      totalMax: POOL_MAX[origin],
       queueDepth: this.waitingQueue.length,
     };
   }

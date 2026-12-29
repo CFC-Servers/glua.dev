@@ -1,6 +1,7 @@
 import { AGENT_SESSION_TIMING, type SessionType, VALID_SESSION_TYPES } from "@glua/shared";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { RequestContext } from "../observability";
 import { managerStub, sessionStub } from "../utils";
 import { consumeDailySession, type KeyContext, refundDailySession } from "./auth";
 import type { McpEnv } from "./env";
@@ -42,7 +43,7 @@ function parseSessionId(id: string): { branch: SessionType; sessionId: string } 
   return { branch, sessionId: id.slice(sep + 1) };
 }
 
-export function createGluaServer(env: McpEnv, key: KeyContext): McpServer {
+export function createGluaServer(env: McpEnv, key: KeyContext, requestContext: RequestContext): McpServer {
   const server = new McpServer({ name: "glua.dev", version: "1.0.0" }, { instructions: INSTRUCTIONS });
 
   const sessionFor = (id: string) => {
@@ -100,7 +101,7 @@ export function createGluaServer(env: McpEnv, key: KeyContext): McpServer {
       const stub = sessionStub(env, branch, grant.sessionId);
 
       try {
-        const started = await stub.mcpStart(key.keyId);
+        const started = await stub.mcpStart(key.keyId, requestContext);
         if (!started.ok) {
           throw new Error(started.error);
         }

@@ -24,6 +24,7 @@ import {
   parseContext,
   type RequestContext,
 } from "../observability";
+import type { SessionOrigin } from "../queue/types";
 import { managerStub, readSessionLogs } from "../utils";
 import { CLOSED_FLAG, MCP_KEY_ID } from "./storage-keys";
 import type { McpResult, SessionState } from "./types";
@@ -191,6 +192,7 @@ export class BaseSession extends Container<Env> {
       await notify.sessionStarted(this.env, {
         sessionId,
         branch: this.branch,
+        origin: this.origin,
         context: this.obsContext ?? { ip: "unknown" },
         capacity,
       });
@@ -204,7 +206,7 @@ export class BaseSession extends Container<Env> {
   // Called over typed DO stubs from the MCP worker, there is no HTTP surface to these
   // Every call carries the API key id that opened the session, a mismatch is refused
 
-  async mcpStart(keyId: string): Promise<McpResult<{ state: SessionState }>> {
+  async mcpStart(keyId: string, context: RequestContext | undefined): Promise<McpResult<{ state: SessionState }>> {
     if (this.sessionState === "CLOSED") {
       return { ok: false, error: "Session already closed" };
     }
@@ -217,7 +219,7 @@ export class BaseSession extends Container<Env> {
       this.mcpKeyId = keyId;
       this.lastActivity = Date.now();
       await this.ctx.storage.put(MCP_KEY_ID, keyId);
-      this.beginProvisioning(this.sessionId, undefined);
+      this.beginProvisioning(this.sessionId, context);
     } else if (keyId !== this.mcpKeyId) {
       return { ok: false, error: "Key does not own this session" };
     }
@@ -816,6 +818,7 @@ export class BaseSession extends Container<Env> {
         await notify.sessionEnded(this.env, {
           sessionId: this.ctx.id.name ?? "unknown",
           branch: this.branch,
+          origin: this.origin,
           reason,
           startedAt: this.sessionMetadata?.startedAt,
           endedAt,
@@ -979,7 +982,7 @@ export class BaseSession extends Container<Env> {
   private async fetchCapacitySnapshot(): Promise<CapacitySnapshot | undefined> {
     try {
       const res = await managerStub(this.env).fetch(
-        `http://do/internal/capacity?branch=${encodeURIComponent(this.branch)}`,
+        `http://do/internal/capacity?branch=${encodeURIComponent(this.branch)}&origin=${this.origin}`,
       );
       if (!res.ok) return undefined;
       return await res.json<CapacitySnapshot>();
@@ -1004,8 +1007,12 @@ export class BaseSession extends Container<Env> {
     return crypto.subtle.timingSafeEqual(a, b);
   }
 
+  private get origin(): SessionOrigin {
+    return this.mcpKeyId ? "mcp" : "web";
+  }
+
   private get profile(): SessionProfile {
-    return this.mcpKeyId ? SESSION_PROFILES.mcp : SESSION_PROFILES.web;
+    return SESSION_PROFILES[this.origin];
   }
 
   private get sessionId(): string {

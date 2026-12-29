@@ -106,7 +106,7 @@ const networkFields = (ctx: RequestContext): DiscordEmbedField[] => [
 ];
 
 const capacityLine = (c: CapacitySnapshot, opts?: { skipQueue: boolean }): string =>
-  `${c.branch} ${c.branchUsed}/${c.branchMax} · total ${c.totalUsed}/${c.totalMax}${!opts?.skipQueue && c.queueDepth > 0 ? ` · queue ${c.queueDepth}` : ""}`;
+  `${c.branch} ${c.branchUsed}/${c.branchMax} · ${c.origin === "mcp" ? "MCP" : "total"} ${c.totalUsed}/${c.totalMax}${!opts?.skipQueue && c.queueDepth > 0 ? ` · queue ${c.queueDepth}` : ""}`;
 
 const contextSubtext = (ctx: RequestContext | undefined): string | undefined => {
   if (!ctx) return undefined;
@@ -157,7 +157,7 @@ export function buildSessionStartedEmbed(e: SessionStartedEvent): DiscordEmbed {
   }
 
   return {
-    title: "🚀 Session started",
+    title: e.origin === "mcp" ? "🤖 MCP session started" : "🚀 Session started",
     url: sessionHistoryUrl(e.sessionId),
     description: truncate(lines.join("\n"), LIMIT_DESCRIPTION),
     color: COLORS.sessionStart,
@@ -202,7 +202,7 @@ export function buildSessionEndedEmbed(e: SessionEndedEvent): DiscordEmbed {
   }
 
   return {
-    title: "🏁 Session ended",
+    title: e.origin === "mcp" ? "🏁 MCP session ended" : "🏁 Session ended",
     url: sessionHistoryUrl(e.sessionId),
     description: truncate(lines.join("\n"), LIMIT_DESCRIPTION),
     color: reason.color,

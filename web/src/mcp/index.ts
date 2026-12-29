@@ -1,4 +1,5 @@
 import { createMcpHandler } from "agents/mcp/server";
+import { extractRequestContext } from "../observability";
 import { authenticateKey } from "./auth";
 import type { McpEnv } from "./env";
 import { createGluaServer } from "./server";
@@ -20,7 +21,7 @@ export default {
         );
       }
 
-      const handler = createMcpHandler(() => createGluaServer(env, key), {
+      const handler = createMcpHandler(() => createGluaServer(env, key, extractRequestContext(request)), {
         route: "/mcp",
         allowedHostnames: ["mcp.glua.dev"],
       });
