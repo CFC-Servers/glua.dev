@@ -1,0 +1,36 @@
+name: Infrastructure Lint
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Lint Actions workflows
+        run: docker run --rm --volume "$PWD:/repo:ro" --workdir /repo rhysd/actionlint:1.7.12 .github/workflows/*.yml
+
+      - name: Lint shell scripts and composite Bash
+        run: |
+          git ls-files -z -- '*.sh' | xargs -0 docker run --rm --user 0 \
+            --volume "$PWD:/repo:ro" --workdir /repo --entrypoint sh rhysd/actionlint:1.7.12 -ec '
+              apk add --no-cache py3-yaml
+              shellcheck "$@"
+              python3 .github/lint-composite-shell.py
+            ' sh
+
+      - name: Lint Dockerfile
+        run: |
+          docker run --rm --volume "$PWD:/repo:ro" --workdir /repo hadolint/hadolint:v2.18.0 \
+            hadolint --failure-threshold warning --ignore DL3007 --ignore DL3008 --ignore DL3018 docker/Dockerfile

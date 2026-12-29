@@ -46,7 +46,7 @@ jobs:
           fi
 
           echo "Latest tag: $latest_tag"
-          echo "tag_name=$latest_tag" >> $GITHUB_OUTPUT
+          echo "tag_name=$latest_tag" >> "$GITHUB_OUTPUT"
 
       - name: Pull the steamcmd image
         run: |
@@ -87,10 +87,12 @@ jobs:
           fi
 
           # Set the output
-          echo "public=$public" >> $GITHUB_OUTPUT
-          echo "sixtyfour=$sixtyfour" >> $GITHUB_OUTPUT
-          echo "dev=$dev" >> $GITHUB_OUTPUT
-          echo "prerelease=$prerelease" >> $GITHUB_OUTPUT
+          {
+            echo "public=$public"
+            echo "sixtyfour=$sixtyfour"
+            echo "dev=$dev"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Checkout last build branch
         uses: actions/checkout@v7
@@ -101,20 +103,22 @@ jobs:
       - name: Read last build IDs
         id: last_versions
         run: |
-          public=$(cat $GITHUB_WORKSPACE/build_versions/last_public_build.txt 2>/dev/null || echo "0")
-          sixtyfour=$(cat $GITHUB_WORKSPACE/build_versions/last_64bit_build.txt 2>/dev/null || echo "0")
-          dev=$(cat $GITHUB_WORKSPACE/build_versions/last_dev_build.txt 2>/dev/null || echo "0")
-          prerelease=$(cat $GITHUB_WORKSPACE/build_versions/last_prerelease_build.txt 2>/dev/null || echo "0")
+          public=$(cat "$GITHUB_WORKSPACE/build_versions/last_public_build.txt" 2>/dev/null || echo "0")
+          sixtyfour=$(cat "$GITHUB_WORKSPACE/build_versions/last_64bit_build.txt" 2>/dev/null || echo "0")
+          dev=$(cat "$GITHUB_WORKSPACE/build_versions/last_dev_build.txt" 2>/dev/null || echo "0")
+          prerelease=$(cat "$GITHUB_WORKSPACE/build_versions/last_prerelease_build.txt" 2>/dev/null || echo "0")
 
           echo "Last Public ID built: '$public'"
           echo "Last 64bit ID built: '$sixtyfour'"
           echo "Last Dev ID built: '$dev'"
           echo "Last prerelease ID built: '$prerelease'"
 
-          echo "public=$public" >> $GITHUB_OUTPUT
-          echo "sixtyfour=$sixtyfour" >> $GITHUB_OUTPUT
-          echo "dev=$dev" >> $GITHUB_OUTPUT
-          echo "prerelease=$prerelease" >> $GITHUB_OUTPUT
+          {
+            echo "public=$public"
+            echo "sixtyfour=$sixtyfour"
+            echo "dev=$dev"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Identify pending updates
         id: needs_update
@@ -139,18 +143,20 @@ jobs:
           echo "Should build Dev: '$needs_dev'"
           echo "Should build Prerelease: '$needs_prerelease'"
 
-          echo "public=$needs_public" >> $GITHUB_OUTPUT
-          echo "sixtyfour=$needs_sixtyfour" >> $GITHUB_OUTPUT
-          echo "dev=$needs_dev" >> $GITHUB_OUTPUT
-          echo "prerelease=$needs_prerelease" >> $GITHUB_OUTPUT
-
           # Determine if any update is needed for the final commit step
           any_update="false"
           if [[ "$needs_public" == "true" || "$needs_sixtyfour" == "true" || "$needs_dev" == "true" || "$needs_prerelease" == "true" ]]; then
             any_update="true"
           fi
           echo "Any update needed: $any_update"
-          echo "any=$any_update" >> $GITHUB_OUTPUT
+
+          {
+            echo "public=$needs_public"
+            echo "sixtyfour=$needs_sixtyfour"
+            echo "dev=$needs_dev"
+            echo "prerelease=$needs_prerelease"
+            echo "any=$any_update"
+          } >> "$GITHUB_OUTPUT"
 
   trigger_builds:
     needs: check_updates
@@ -209,7 +215,7 @@ jobs:
 
       - name: Update last version files
         run: |
-          cd $GITHUB_WORKSPACE/build_versions
+          cd "$GITHUB_WORKSPACE/build_versions"
 
           # Update files with the latest versions fetched in the check_updates job
           echo "${{ needs.check_updates.outputs.latest_public }}" > ./last_public_build.txt

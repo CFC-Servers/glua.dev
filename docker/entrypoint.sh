@@ -67,7 +67,7 @@ base_srcds_args=(
     +map "$map"
     +servercfgfile test.cfg
 )
-srcds_args="$EXTRA_STARTUP_ARGS ${base_srcds_args[@]}"
+srcds_args="$EXTRA_STARTUP_ARGS ${base_srcds_args[*]}"
 
 echo "Size of the agent binary: $(du -h /usr/local/bin/gluadev-agent | cut -f1)"
 # Start command server

@@ -1,18 +1,19 @@
-import type { Transport } from "codemirror-languageserver";
+import type { LanguageServerClient, Transport } from "codemirror-languageserver";
+import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { Prec, type Extension } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { EditorView, hoverTooltip } from "@codemirror/view";
 import { lintGutter } from "@codemirror/lint";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { get, writable } from "svelte/store";
 import { sessionMetadata, sessionState } from "../stores";
+import { completionResult, completionTrigger, lspPosition } from "./completion";
+import { disabledFeatureRules, type LspSettings } from "./settings";
 import "./lsp.css";
 
-interface LspSettings {
-  hover: boolean;
-  completionDocs: boolean;
-  diagnostics: boolean;
-}
+type LanguageServerPluginSpec = typeof import("codemirror-languageserver").languageServerPlugin;
+type LspCompletionItem = Parameters<LanguageServerClient["completionItemResolve"]>[0];
+type LspDocumentation = LspCompletionItem["documentation"];
 
 const SETTINGS_KEY = "glua-lsp-settings";
 const DEFAULT_SETTINGS: LspSettings = { hover: true, completionDocs: true, diagnostics: true };
@@ -41,6 +42,7 @@ let sessionEnded = false;
 const DEFAULT_ROOT = "/home/steam/gmodserver/glua-dev-workspace";
 
 const handshakeTimeout = 4_000;
+const stableConnectionMs = 30_000;
 const maxBootProbes = 10;
 
 const retryBaseDelay = 1_000;
@@ -99,12 +101,11 @@ export function startLspIfAvailable(sessionId: string, sessionType: string): voi
 
   const ws = new WebSocket(lspUrl(sessionId, sessionType));
   const handshake = setTimeout(() => ws.close(), handshakeTimeout);
-  let handshakeSucceeded = false;
+  let openedAt: number | undefined;
 
   ws.onopen = () => {
-    handshakeSucceeded = true;
+    openedAt = Date.now();
     connected = true;
-    failures = 0;
 
     clearTimeout(handshake);
     lspActive.set(true);
@@ -113,13 +114,24 @@ export function startLspIfAvailable(sessionId: string, sessionType: string): voi
     connectLanguageServer(ws, rootUri);
   };
 
-  ws.onclose = () => {
+  ws.onclose = (event) => {
     clearTimeout(handshake);
     connected = false;
     connecting = false;
 
-    if (handshakeSucceeded) lspActive.set(false);
+    if (openedAt !== undefined) {
+      languageServerExtensions = null;
+      lspExtensions.set([]);
+      lspActive.set(false);
+
+      if (Date.now() - openedAt >= stableConnectionMs) failures = 0;
+    }
+
     if (sessionEnded) return;
+    if (event.code === 1009) {
+      console.info("LSP disabled because a message exceeded the size limit");
+      return;
+    }
 
     failures++;
     if (failures > maxBootProbes) {
@@ -141,15 +153,23 @@ function scheduleReconnect(sessionId: string, sessionType: string): void {
 
 function connectLanguageServer(ws: WebSocket, rootUri: string): void {
   import("codemirror-languageserver")
-    .then(({ languageServerWithTransport }) => {
+    .then(({ languageServerWithTransport, languageServerPlugin }) => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+
+      // the package version is pinned because this drops its hover and completion sources by position
+      const [serverPlugin, , , ...otherFeatures] = languageServerWithTransport({
+        transport: new SocketTransport(ws),
+        rootUri,
+        documentUri: `${rootUri}/buffer.lua`,
+        languageId: "lua",
+        workspaceFolders: [{ uri: rootUri, name: "workspace" }],
+      });
+
       languageServerExtensions = [
-        ...languageServerWithTransport({
-          transport: new SocketTransport(ws),
-          rootUri,
-          documentUri: `${rootUri}/buffer.lua`,
-          languageId: "lua",
-          workspaceFolders: [{ uri: rootUri, name: "workspace" }],
-        }),
+        serverPlugin,
+        gluaHover(languageServerPlugin),
+        autocompletion({ override: [(context) => requestCompletion(context, languageServerPlugin)] }),
+        ...otherFeatures,
 
         // renders left of the line numbers
         Prec.high(lintGutter()),
@@ -163,32 +183,68 @@ function connectLanguageServer(ws: WebSocket, rootUri: string): void {
     });
 }
 
-function disabledFeaturesTheme(settings: LspSettings): Extension {
-  const rules: Record<string, Record<string, string>> = {};
+function gluaHover(serverPlugin: LanguageServerPluginSpec): Extension {
+  return hoverTooltip((view, pos) => {
+    if (!get(lspSettings).hover) return null;
 
-  if (!settings.hover) {
-    rules[".cm-tooltip-hover"] = { display: "none" };
+    const plugin = view.plugin(serverPlugin);
+
+    return plugin?.requestHoverTooltip(view, lspPosition(view.state.doc, pos)) ?? null;
+  });
+}
+
+async function requestCompletion(
+  context: CompletionContext,
+  serverPlugin: LanguageServerPluginSpec,
+): Promise<CompletionResult | null> {
+  const plugin = context.view?.plugin(serverPlugin);
+  const provider = plugin?.client.capabilities?.completionProvider;
+  if (!plugin?.client.ready || !provider) return null;
+
+  const trigger = completionTrigger(context, provider.triggerCharacters);
+  if (!trigger) return null;
+
+  const response = await plugin.client.textDocumentCompletion({
+    textDocument: { uri: plugin.documentUri },
+    position: lspPosition(context.state.doc, context.pos),
+    context: trigger,
+  });
+
+  return completionResult(context, response, (item) => () => completionDocs(plugin.client, item));
+}
+
+async function completionDocs(client: LanguageServerClient, item: LspCompletionItem): Promise<Node | null> {
+  if (!item.documentation && client.capabilities.completionProvider?.resolveProvider) {
+    const resolved = await client.completionItemResolve(item);
+    item.documentation = resolved.documentation;
   }
 
-  if (!settings.completionDocs) {
-    rules[".cm-completionInfo"] = { display: "none" };
+  return renderDocumentation(item.documentation);
+}
+
+async function renderDocumentation(documentation: LspDocumentation): Promise<Node | null> {
+  if (!documentation) return null;
+
+  const dom = document.createElement("div");
+  dom.classList.add("documentation");
+
+  if (typeof documentation === "string") {
+    dom.textContent = documentation;
+  } else if (documentation.kind === "markdown") {
+    dom.innerHTML = await marked.parse(documentation.value);
+  } else {
+    dom.textContent = documentation.value;
   }
 
-  if (!settings.diagnostics) {
-    rules[".cm-lintRange, .cm-lintRange-info, .cm-lintRange-warning, .cm-lintRange-error"] = {
-      backgroundImage: "none",
-    };
-
-    rules[".cm-gutter-lint"] = { display: "none" };
-  }
-
-  return EditorView.theme(rules);
+  return dom;
 }
 
 function publish(): void {
   if (!languageServerExtensions) return;
 
-  lspExtensions.set([...languageServerExtensions, disabledFeaturesTheme(loadSettings())]);
+  const settingsTheme = EditorView.theme(disabledFeatureRules(loadSettings()));
+
+  lspExtensions.set([...languageServerExtensions, settingsTheme]);
 }
 
 lspSettings.subscribe((settings) => {

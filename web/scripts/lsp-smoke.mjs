@@ -1,92 +1,121 @@
+import { readFileSync } from "node:fs";
 import os from "node:os";
 import WebSocket from "ws";
 
 const URI = process.env.LSP_WS || "ws://localhost:8890";
 const rootUri = `file://${process.env.LSP_ROOT || `${os.homedir()}/tmp/glua-lsp-spike/workspace`}`;
-const docUri = `${rootUri}/buffer.lua`;
-const text = process.env.LSP_TEXT ?? "local ply = Entity(1)\nply:\n";
 
-function findPos(needle, offset) {
-  const lines = text.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    const col = lines[i].indexOf(needle);
-    if (col >= 0) return { line: i, character: col + offset };
-  }
-  return null;
-}
-const completionPos = findPos("ply:", 4);
-const hoverPos = findPos("Entity", 3);
+const timeoutMs = 60_000;
+const retryDelayMs = 1_000;
+const methodCompletionKind = 2;
+const functionCompletionKind = 3;
+
+const apiUri = `${rootUri}/api.lua`;
+const apiLines = ["local ent = Entity(1)", "local ply = player.GetByID(1)", "ply:SteamID6"];
+const hoverPosition = { line: 0, character: apiLines[0].indexOf("Entity") + 1 };
+const completionPosition = { line: 2, character: apiLines[2].length };
+
+const welcomeUri = `${rootUri}/welcome.lua`;
+const editorSource = readFileSync(new URL("../frontend/src/components/Editor.svelte", import.meta.url), "utf8");
+const welcomeScript = /const DEFAULT_CONTENT = `([^`]+)`/.exec(editorSource)?.[1];
+if (!welcomeScript) throw new Error("DEFAULT_CONTENT not found in Editor.svelte");
+
+const welcomeText = `/* block\ncomment */\n${welcomeScript}\nlocal unusedCanary = 1\n`;
+const expectedDiagnostics = "unused-local";
 
 const ws = new WebSocket(URI);
-let nextId = 1;
 const pending = new Map();
-const timer = setTimeout(() => {
-  console.error("TIMEOUT");
-  process.exit(1);
-}, 45000);
+let nextId = 1;
+let welcomeDiagnostics = null;
+let lastFailure = "the language server did not initialize";
 
-const req = (method, params) =>
-  new Promise((resolve, reject) => {
+function fail(reason) {
+  console.error(`smoke test failed: ${reason}`);
+  process.exit(1);
+}
+
+function request(method, params) {
+  return new Promise((resolve, reject) => {
     const id = nextId++;
     pending.set(id, { resolve, reject });
     ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
   });
-const notify = (method, params) => ws.send(JSON.stringify({ jsonrpc: "2.0", method, params }));
+}
+
+function notify(method, params) {
+  ws.send(JSON.stringify({ jsonrpc: "2.0", method, params }));
+}
+
+function openDocument(uri, text) {
+  notify("textDocument/didOpen", { textDocument: { uri, languageId: "lua", version: 1, text } });
+}
+
+async function findFailure() {
+  const completion = await request("textDocument/completion", {
+    textDocument: { uri: apiUri },
+    position: completionPosition,
+  });
+
+  const items = completion?.items ?? completion ?? [];
+  const steamId = items.find(
+    ({ label, kind }) =>
+      /^SteamID64\b/.test(label) && (kind === methodCompletionKind || kind === functionCompletionKind),
+  );
+  if (!steamId) return `no Player:SteamID64 method among ${items.length} completions`;
+
+  const hover = await request("textDocument/hover", { textDocument: { uri: apiUri }, position: hoverPosition });
+  const docs = hover?.contents?.value ?? "";
+  if (!docs.includes("Returns the entity with the matching") || !docs.includes("gmodwiki.com/Global.Entity")) {
+    return `no Entity docs in hover: ${JSON.stringify(hover)}`;
+  }
+
+  const codes = welcomeDiagnostics?.map(({ code }) => code).join(", ");
+  if (codes !== expectedDiagnostics) {
+    return `expected only ${expectedDiagnostics} on the welcome script, got: ${JSON.stringify(welcomeDiagnostics)}`;
+  }
+
+  return null;
+}
+
+async function runSmokeTest() {
+  const init = await request("initialize", {
+    processId: null,
+    rootUri,
+    capabilities: {},
+    workspaceFolders: [{ uri: rootUri, name: "workspace" }],
+  });
+  console.log("initialized:", init.serverInfo?.name, init.serverInfo?.version);
+
+  notify("initialized", {});
+  openDocument(apiUri, `${apiLines.join("\n")}\n`);
+  openDocument(welcomeUri, welcomeText);
+
+  while (lastFailure) {
+    await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+    lastFailure = await findFailure();
+  }
+
+  console.log("smoke test passed: Player completion, Entity hover docs and welcome script diagnostics");
+  process.exit(0);
+}
+
+setTimeout(() => fail(`timed out, ${lastFailure}`), timeoutMs);
 
 ws.on("message", (data) => {
-  const msg = JSON.parse(String(data));
-  if (msg.id !== undefined && pending.has(msg.id)) {
-    const { resolve, reject } = pending.get(msg.id);
-    pending.delete(msg.id);
-    if (msg.error) reject(new Error(`${msg.error.code}: ${msg.error.message}`));
-    else resolve(msg);
-  } else if (msg.method === "textDocument/publishDiagnostics" && msg.params.uri === docUri) {
-    console.log(
-      "diagnostics:",
-      msg.params.diagnostics
-        .map((d) => `[${d.range.start.line}:${d.range.start.character}] ${d.message}`)
-        .join(" | ") || "(none yet)",
-    );
+  const message = JSON.parse(String(data));
+
+  if (message.method === "textDocument/publishDiagnostics" && message.params.uri === welcomeUri) {
+    welcomeDiagnostics = message.params.diagnostics;
   }
+
+  const waiting = message.method === undefined && pending.get(message.id);
+  if (!waiting) return;
+
+  pending.delete(message.id);
+  if (message.error) waiting.reject(new Error(`${message.error.code}: ${message.error.message}`));
+  else waiting.resolve(message.result);
 });
 
-ws.on("open", async () => {
-  try {
-    const init = await req("initialize", {
-      processId: null,
-      rootUri,
-      capabilities: {},
-      workspaceFolders: [{ uri: rootUri, name: "workspace" }],
-    });
-    console.log("initialized:", init.result?.serverInfo?.name, init.result?.serverInfo?.version);
-    notify("initialized", {});
-    notify("textDocument/didOpen", { textDocument: { uri: docUri, languageId: "lua", version: 1, text } });
-
-    for (const waitMs of [3000, 10000]) {
-      await new Promise((r) => setTimeout(r, waitMs));
-
-      if (completionPos) {
-        const comp = await req("textDocument/completion", { textDocument: { uri: docUri }, position: completionPos });
-        const items = Array.isArray(comp.result) ? comp.result : (comp.result?.items ?? []);
-        console.log(`\ncompletion after ${waitMs}ms: ${items.length} items`);
-        for (const item of items.slice(0, 8)) console.log(`  ${item.label}  ${item.detail ?? ""}`);
-      }
-      if (hoverPos) {
-        const hover = await req("textDocument/hover", { textDocument: { uri: docUri }, position: hoverPos });
-        console.log(`hover: ${JSON.stringify(hover.result?.contents?.value ?? hover.result).slice(0, 300)}`);
-      }
-    }
-    clearTimeout(timer);
-    ws.close();
-    process.exit(0);
-  } catch (e) {
-    console.error("smoke test failed:", e.message);
-    clearTimeout(timer);
-    process.exit(1);
-  }
-});
-
-ws.on("error", (e) => {
-  console.error("ws error:", e.message);
-  process.exit(1);
-});
+ws.on("open", () => runSmokeTest().catch((error) => fail(error.message)));
+ws.on("error", (error) => fail(error.message));
+ws.on("close", () => fail("the language server closed the connection"));

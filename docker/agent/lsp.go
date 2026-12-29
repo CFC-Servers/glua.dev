@@ -18,6 +18,7 @@ import (
 const (
 	lspWorkspace   = "/home/steam/gmodserver/glua-dev-workspace"
 	lspMaxMessage  = 1 << 20
+	lspMaxHeader   = 4 << 10
 	lspPingEvery   = 25 * time.Second
 	lspReadTimeout = 75 * time.Second
 )
@@ -74,7 +75,7 @@ func runLspConnection(ctx context.Context, bin string) error {
 	}
 	defer conn.Close()
 
-	// pongs reset this deadline
+	conn.SetReadLimit(lspMaxMessage)
 	conn.SetReadDeadline(time.Now().Add(lspReadTimeout))
 	conn.SetPongHandler(func(string) error {
 		return conn.SetReadDeadline(time.Now().Add(lspReadTimeout))
@@ -85,14 +86,19 @@ func runLspConnection(ctx context.Context, bin string) error {
 	go sendPings(pingCtx, conn)
 
 	// only browsers send messages, so sessions without an editor never start the language server
-	_, firstMessage, err := conn.ReadMessage()
+	firstMessage, err := readLspFrame(conn)
 	if err != nil {
+		if websocket.IsCloseError(err, websocket.CloseNormalClosure) {
+			return nil
+		}
+
 		return err
 	}
 
 	cmd := exec.CommandContext(ctx, bin, strings.Fields(os.Getenv("LSP_ARGS"))...)
 	cmd.Dir = lspWorkspace
 	cmd.Stderr = os.Stderr
+	cmd.Env = []string{"HOME=" + os.Getenv("HOME"), "PATH=" + os.Getenv("PATH")}
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -119,12 +125,8 @@ func runLspConnection(ctx context.Context, bin string) error {
 	<-pumpDone
 	cmd.Wait()
 
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || websocket.IsCloseError(pumpErr, websocket.CloseNormalClosure) {
 		return nil
-	}
-
-	if pumpErr != nil {
-		log.Printf("LSP connection ended: %v", pumpErr)
 	}
 
 	return pumpErr
@@ -144,6 +146,19 @@ func sendPings(ctx context.Context, conn *websocket.Conn) {
 	}
 }
 
+func readLspFrame(conn *websocket.Conn) ([]byte, error) {
+	kind, message, err := conn.ReadMessage()
+	if err != nil {
+		return nil, err
+	}
+
+	if kind != websocket.TextMessage {
+		return nil, fmt.Errorf("expected an LSP text message, got frame type %d", kind)
+	}
+
+	return message, nil
+}
+
 func wsToLsp(conn *websocket.Conn, stdin io.Writer, firstMessage []byte) error {
 	message := firstMessage
 
@@ -153,14 +168,14 @@ func wsToLsp(conn *websocket.Conn, stdin io.Writer, firstMessage []byte) error {
 		}
 
 		var err error
-		if _, message, err = conn.ReadMessage(); err != nil {
+		if message, err = readLspFrame(conn); err != nil {
 			return err
 		}
 	}
 }
 
 func lspToWs(stdout io.Reader, conn *websocket.Conn) error {
-	reader := bufio.NewReader(stdout)
+	reader := bufio.NewReaderSize(stdout, lspMaxHeader)
 
 	for {
 		body, err := readLspMessage(reader)
@@ -177,14 +192,20 @@ func lspToWs(stdout io.Reader, conn *websocket.Conn) error {
 
 func readLspMessage(reader *bufio.Reader) ([]byte, error) {
 	contentLength := -1
+	headerBytes := 0
 
 	for {
-		line, err := reader.ReadString('\n')
+		rawLine, err := reader.ReadSlice('\n')
 		if err != nil {
 			return nil, err
 		}
 
-		line = strings.TrimSpace(line)
+		headerBytes += len(rawLine)
+		if headerBytes > lspMaxHeader {
+			return nil, fmt.Errorf("LSP header exceeds %d bytes", lspMaxHeader)
+		}
+
+		line := strings.TrimSpace(string(rawLine))
 		if line == "" {
 			break
 		}

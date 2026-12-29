@@ -44,13 +44,13 @@ runs:
 
         curl --location --output ds.tar.gz https://github.com/slimtoolkit/slim/releases/download/$SLIM_VERSION/dist_linux.tar.gz
         tar -xvzf ds.tar.gz
-        mv dist_linux/* $GITHUB_WORKSPACE
+        mv dist_linux/* "$GITHUB_WORKSPACE"
         rm -rfv ds.tar.gz dist_linux/
 
     - name: Build starter image
       shell: bash
       run: |
-        cd ${{ inputs.path }}/docker
+        cd "${{ inputs.path }}/docker"
 
         start=$SECONDS
         docker build \
@@ -78,14 +78,14 @@ runs:
     - name: Make slim image
       shell: bash
       run: |
-        cd ${{ inputs.path }}/docker
+        cd "${{ inputs.path }}/docker"
 
         BASE=${{ steps.base.outputs.name }}
         rawVersionTag=${{ inputs.tag_name }}
         id=${{ inputs.game_version }}
 
         start=$SECONDS
-        $GITHUB_WORKSPACE/docker-slim build \
+        "$GITHUB_WORKSPACE/docker-slim" build \
           --target glua_dev_fat:latest \
           --http-probe-off \
           --continue-after 60 \
@@ -103,8 +103,8 @@ runs:
           --include-path "/home/steam/gmodserver/glua-dev-workspace" \
           --include-shell \
           --expose 8080 \
-          --tag $BASE:$rawVersionTag \
-          --tag $BASE:gamebuild-$id
+          --tag "$BASE:$rawVersionTag" \
+          --tag "$BASE:gamebuild-$id"
         echo "::notice::Docker slim took $((SECONDS - start))s"
 
         # Tag image with "0.27" if we push tag "0.27.5"
@@ -112,12 +112,12 @@ runs:
         parentMinorVersion=${rawVersionTag%.*}
         if [[ $parentMinorVersion != "0" ]]; then
           echo "::warning:: Tagging with parent minor version: $parentMinorVersion"
-          docker tag $BASE:$rawVersionTag $BASE:$parentMinorVersion
+          docker tag "$BASE:$rawVersionTag" "$BASE:$parentMinorVersion"
         fi
 
         if [ "${{ inputs.release }}" = "true" ]; then
           echo "::warning:: Tagging this release as the latest!"
-          docker tag $BASE:$rawVersionTag $BASE:latest
+          docker tag "$BASE:$rawVersionTag" "$BASE:latest"
         fi
 
     - name: Drop fat image to free runner disk
@@ -125,6 +125,57 @@ runs:
       run: |
         docker image rm glua_dev_fat:latest || true
         docker builder prune -f
+
+    - name: Split image into smaller layers
+      id: split
+      shell: bash
+      run: |
+        # CF's runtime fails unpacking ~1GB+ single layers; repack before pushing
+        if [ "${{ inputs.gmod_branch }}" = "x86-64" ]; then
+          cfTag="glua-dev-sixtyfour:cf"
+          docker tag "ghcr.io/cfc-servers/glua.dev/64bit:latest" "$cfTag"
+        elif [ "${{ inputs.gmod_branch }}" = "dev" ]; then
+          cfTag="glua-dev-dev:cf"
+          docker tag "ghcr.io/cfc-servers/glua.dev/dev:latest" "$cfTag"
+        elif [ "${{ inputs.gmod_branch }}" = "prerelease" ]; then
+          cfTag="glua-dev-prerelease:cf"
+          docker tag "ghcr.io/cfc-servers/glua.dev/prerelease:latest" "$cfTag"
+        else
+          cfTag="glua-dev-public:cf"
+          docker tag "ghcr.io/cfc-servers/glua.dev:latest" "$cfTag"
+        fi
+        python3 "${{ inputs.path }}/docker/make_split.py" "$cfTag" "$cfTag"
+        echo "tag=$cfTag" >> "$GITHUB_OUTPUT"
+
+    - name: Set up Node
+      uses: actions/setup-node@v7
+      with:
+        node-version-file: ${{ inputs.path }}/web/.nvmrc
+        cache: npm
+        cache-dependency-path: |
+          ${{ inputs.path }}/web/package-lock.json
+          ${{ inputs.path }}/web/frontend/package-lock.json
+
+    - name: Smoke test the language server in the split image
+      shell: bash
+      env:
+        LSP_WORKSPACE: /home/steam/gmodserver/glua-dev-workspace
+        SPLIT_IMAGE: ${{ steps.split.outputs.tag }}
+      run: |
+        cd "${{ inputs.path }}/web"
+        npm ci
+
+        luals=$(docker image inspect --format '{{range .Config.Env}}{{if eq (index (split . "=") 0) "LSP_BIN"}}{{index (split . "=") 1}}{{end}}{{end}}' "$SPLIT_IMAGE")
+        : "${luals:?The split image must declare LSP_BIN}"
+
+        LSP_BIN=docker LSP_ROOT="$PWD" \
+          LSP_ARGS="run --rm --init --interactive --network none --user steam --workdir $LSP_WORKSPACE --entrypoint $luals $SPLIT_IMAGE" \
+          node scripts/lsp-bridge.mjs &
+        bridge_pid=$!
+        trap 'kill "$bridge_pid"' EXIT
+
+        timeout 10 bash -c 'until (: > /dev/tcp/localhost/8890) 2>/dev/null; do sleep 0.2; done'
+        LSP_ROOT="$LSP_WORKSPACE" node scripts/lsp-smoke.mjs
 
     - name: Login to GitHub Container Registry
       uses: docker/login-action@v4
@@ -144,15 +195,6 @@ runs:
       shell: bash
       run: docker logout ghcr.io
 
-    - name: Set up Node
-      uses: actions/setup-node@v7
-      with:
-        node-version-file: ${{ inputs.path }}/web/.nvmrc
-        cache: npm
-        cache-dependency-path: |
-          ${{ inputs.path }}/web/package-lock.json
-          ${{ inputs.path }}/web/frontend/package-lock.json
-
     - name: Push to Cloudflare Container Registry
       shell: bash
       env:
@@ -160,22 +202,7 @@ runs:
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare_account_id }}
       run: |
         start=$SECONDS
-        # CF's runtime fails unpacking ~1GB+ single layers; repack before pushing
-        if [ "${{ inputs.gmod_branch }}" = "x86-64" ]; then
-          cfTag="glua-dev-sixtyfour:cf"
-          docker tag "ghcr.io/cfc-servers/glua.dev/64bit:latest" "$cfTag"
-        elif [ "${{ inputs.gmod_branch }}" = "dev" ]; then
-          cfTag="glua-dev-dev:cf"
-          docker tag "ghcr.io/cfc-servers/glua.dev/dev:latest" "$cfTag"
-        elif [ "${{ inputs.gmod_branch }}" = "prerelease" ]; then
-          cfTag="glua-dev-prerelease:cf"
-          docker tag "ghcr.io/cfc-servers/glua.dev/prerelease:latest" "$cfTag"
-        else
-          cfTag="glua-dev-public:cf"
-          docker tag "ghcr.io/cfc-servers/glua.dev:latest" "$cfTag"
-        fi
-        python3 ${{ inputs.path }}/docker/make_split.py "$cfTag" "$cfTag"
-        npx wrangler@4.82.2 containers push "$cfTag"
+        npx wrangler@4.82.2 containers push "${{ steps.split.outputs.tag }}"
         echo "::notice::Cloudflare push took $((SECONDS - start))s"
 
     - name: Deploy Worker to roll out new container image
@@ -185,8 +212,7 @@ runs:
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare_account_id }}
         VITE_TURNSTILE_SITEKEY: ${{ inputs.turnstile_sitekey }}
       run: |
-        cd ${{ inputs.path }}/web
-        npm ci
+        cd "${{ inputs.path }}/web"
         npm ci --prefix frontend
         npm run build
         npx wrangler deploy

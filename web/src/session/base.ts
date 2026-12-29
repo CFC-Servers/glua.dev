@@ -30,6 +30,8 @@ import type { McpResult, SessionState } from "./types";
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the escape byte is the thing being stripped
 const stripAnsi = (line: string) => line.replace(/\u001b\[[0-9;]*m/g, "");
+const LSP_MAX_MESSAGE_BYTES = 1 << 20;
+const lspEncoder = new TextEncoder();
 
 /**
  * Manages a single GMod container session
@@ -48,7 +50,7 @@ export class BaseSession extends Container<Env> {
   private browserSockets: Set<WebSocket>;
   private containerSocket: WebSocket | null;
   private lspAgentSocket: WebSocket | null;
-  private lspBrowserSockets: Set<WebSocket>;
+  private lspBrowserSocket: WebSocket | null;
   private logBuffer: string[];
   private logLineCount: number;
   private scriptBuffer: Record<string, ScriptEntry>;
@@ -84,7 +86,7 @@ export class BaseSession extends Container<Env> {
     this.browserSockets = new Set();
     this.containerSocket = null;
     this.lspAgentSocket = null;
-    this.lspBrowserSockets = new Set();
+    this.lspBrowserSocket = null;
     this.logBuffer = [];
     this.logLineCount = 0;
     this.scriptBuffer = {};
@@ -137,8 +139,15 @@ export class BaseSession extends Container<Env> {
       }
     }
 
-    if (url.pathname === "/ws/lsp" && !this.lspAgentSocket) {
-      return new Response("LSP agent not connected.", { status: 503 });
+    if (url.pathname === "/ws/lsp-agent" && this.lspAgentSocket) {
+      this.closeLspSockets(1012, "LSP agent reconnected.");
+    }
+
+    if (url.pathname === "/ws/lsp") {
+      if (this.lspBrowserSocket) return new Response("LSP is in use by another tab.", { status: 409 });
+      if (this.lspAgentSocket?.readyState !== WebSocket.OPEN) {
+        return new Response("LSP agent not connected.", { status: 503 });
+      }
     }
 
     const [client, server] = Object.values(new WebSocketPair());
@@ -407,6 +416,10 @@ export class BaseSession extends Container<Env> {
     if (history.length > 0) this.send(ws, { type: "HISTORY", payload: history });
     this.browserSockets.add(ws);
 
+    if (this.sessionMetadata) {
+      this.send(ws, { type: "CONTEXT_UPDATE", payload: this.sessionMetadata });
+    }
+
     // We weren't subscribed during the R2 read, so a PROVISIONING→ACTIVE transition may have broadcast a timer this socket missed
     if (this.sessionState === "ACTIVE" && this.sessionEndTime) {
       this.send(ws, { type: "SESSION_TIMER", payload: this.timerPayload() });
@@ -435,69 +448,69 @@ export class BaseSession extends Container<Env> {
   }
 
   // ── LSP relay ──
-  // the wire contract is one JSON-RPC message per text frame, in both directions
-  // one shared language server per session: a second live tab shares doc state and response ids
 
   private handleLspAgentConnection(ws: WebSocket): void {
-    ws.accept();
-
     this.lspAgentSocket = ws;
-    console.log(`[lsp] agent connected (session ${this.sessionId})`);
-
-    ws.addEventListener("message", (msg) => this.forwardToLspBrowsers(String(msg.data)));
-    ws.addEventListener("close", () => this.onLspAgentSocketClosed(ws));
-    ws.addEventListener("error", () => this.onLspAgentSocketClosed(ws));
+    this.acceptLspSocket(ws, true);
   }
 
   private handleLspBrowserSocket(ws: WebSocket): void {
+    this.lspBrowserSocket = ws;
+    this.acceptLspSocket(ws, false);
+  }
+
+  private acceptLspSocket(ws: WebSocket, fromAgent: boolean): void {
     ws.accept();
 
-    this.lspBrowserSockets.add(ws);
+    const isCurrent = () => ws === (fromAgent ? this.lspAgentSocket : this.lspBrowserSocket);
 
-    ws.addEventListener("message", (msg) => this.relayToLspAgent(String(msg.data)));
-    ws.addEventListener("close", () => this.lspBrowserSockets.delete(ws));
+    ws.addEventListener("message", (event) => {
+      if (!isCurrent()) return;
+
+      const peer = fromAgent ? this.lspBrowserSocket : this.lspAgentSocket;
+      if (peer) this.forwardLspMessage(peer, event.data);
+    });
+
+    ws.addEventListener("close", () => {
+      if (isCurrent()) this.closeLspSockets(1000, "LSP peer disconnected.");
+    });
+
+    ws.addEventListener("error", () => {
+      if (isCurrent()) this.closeLspSockets(1011, "LSP socket error.");
+    });
   }
 
-  private onLspAgentSocketClosed(ws: WebSocket): void {
-    if (this.lspAgentSocket !== ws) return;
+  private forwardLspMessage(peer: WebSocket, data: unknown): void {
+    if (typeof data !== "string") {
+      this.closeLspSockets(1003, "Expected an LSP text message.");
+      return;
+    }
 
-    this.lspAgentSocket = null;
-    console.log(`[lsp] agent disconnected (session ${this.sessionId})`);
-
-    this.closeLspBrowserSockets();
-  }
-
-  private relayToLspAgent(data: string): void {
-    const agent = this.lspAgentSocket;
-    if (!agent || agent.readyState !== WebSocket.OPEN) return;
+    if (data.length > LSP_MAX_MESSAGE_BYTES || lspEncoder.encode(data).byteLength > LSP_MAX_MESSAGE_BYTES) {
+      this.closeLspSockets(1009, "LSP message too large.");
+      return;
+    }
 
     try {
-      agent.send(data);
-    } catch (e) {
-      console.error("Failed to relay LSP message to agent:", e);
+      peer.send(data);
+    } catch (error) {
+      console.error("Failed to relay LSP message:", error);
+      this.closeLspSockets(1011, "LSP relay failed.");
     }
   }
 
-  private forwardToLspBrowsers(data: string): void {
-    this.lspBrowserSockets.forEach((ws) => {
-      try {
-        ws.send(data);
-      } catch {
-        this.lspBrowserSockets.delete(ws);
-      }
-    });
-  }
+  private closeLspSockets(code: number, reason: string): void {
+    const sockets = [this.lspBrowserSocket, this.lspAgentSocket];
+    this.lspBrowserSocket = null;
+    this.lspAgentSocket = null;
 
-  private closeLspBrowserSockets(): void {
-    this.lspBrowserSockets.forEach((ws) => {
+    for (const socket of sockets) {
       try {
-        ws.close(1000, "LSP agent disconnected.");
-      } catch {
-        /* socket already closed */
+        socket?.close(code, reason);
+      } catch (error) {
+        console.debug("Failed to close LSP socket:", error);
       }
-    });
-
-    this.lspBrowserSockets.clear();
+    }
   }
 
   // ── Container lifecycle ──
@@ -784,16 +797,7 @@ export class BaseSession extends Container<Env> {
       }
     });
 
-    if (this.lspAgentSocket) {
-      try {
-        this.lspAgentSocket.close(1000, "Session closed.");
-      } catch {
-        /* socket already closed */
-      }
-    }
-    this.lspAgentSocket = null;
-
-    this.closeLspBrowserSockets();
+    this.closeLspSockets(1000, "Session closed.");
 
     await this.flushLogsToR2();
     await this.flushSessionToR2();

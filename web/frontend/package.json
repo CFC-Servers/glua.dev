@@ -10,6 +10,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "test": "node --test test/lsp-completion.test.ts",
     "check": "svelte-check --tsconfig ./tsconfig.json && tsc --noEmit -p tsconfig.app.json"
   },
   "devDependencies": {
@@ -23,6 +24,7 @@
     "vite": "^7.0.0"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.1",
     "@codemirror/commands": "^6.5.0",
     "@codemirror/language": "^6.10.1",
     "@codemirror/lint": "^6.9.7",
@@ -30,7 +32,7 @@
     "@codemirror/theme-one-dark": "^6.1.2",
     "@codemirror/view": "^6.26.3",
     "ansi_up": "^5.1.0",
-    "codemirror-languageserver": "^1.22.1",
+    "codemirror-languageserver": "1.22.1",
     "dompurify": "^3.4.17",
     "marked": "^16.4.2",
     "svelte-codemirror-editor": "^1.2.0"

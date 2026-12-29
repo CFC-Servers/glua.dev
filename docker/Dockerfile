@@ -13,7 +13,8 @@ ARG LUALS_VERSION=3.19.2
 ARG LUALS_SHA256=93ad326b10f6c00911dd8c450fa098332dbd8f9f45d1052f5636a2d54479b947
 RUN apk add --no-cache curl \
     && curl -fsSL -o /tmp/luals.tar.gz "https://github.com/LuaLS/lua-language-server/releases/download/${LUALS_VERSION}/lua-language-server-${LUALS_VERSION}-linux-x64.tar.gz" \
-    && echo "${LUALS_SHA256}  /tmp/luals.tar.gz" | sha256sum -c \
+    && printf '%s  /tmp/luals.tar.gz\n' "${LUALS_SHA256}" > /tmp/luals.sha256 \
+    && sha256sum -c /tmp/luals.sha256 \
     && mkdir /luals \
     && tar -xzf /tmp/luals.tar.gz -C /luals
 

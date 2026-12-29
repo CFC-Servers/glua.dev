@@ -1,3 +1,5 @@
+#!/bin/bash
+
 GLUA_DEV_TAG=0.7
 
 ## Version Getter
@@ -32,7 +34,7 @@ fi
 
 
 # Public build
-docker build --build-arg GMOD_BRANCH=live --build-arg GAME_VERSION=$public --build-arg GLUA_DEV_TAG=$GLUA_DEV_TAG --tag glua-dev-public-fat ./docker/
+docker build --build-arg GMOD_BRANCH=live --build-arg GAME_VERSION="$public" --build-arg GLUA_DEV_TAG="$GLUA_DEV_TAG" --tag glua-dev-public-fat ./docker/
 ./docker/slim.sh public "$public" "$GLUA_DEV_TAG"
 docker image rm glua-dev-public-fat
 docker builder prune -f
@@ -46,7 +48,7 @@ docker builder prune -f
 #--
 
 # x86-64 build
-docker build --build-arg GMOD_BRANCH=x86-64 --build-arg GAME_VERSION=$sixtyfour --build-arg GLUA_DEV_TAG=$GLUA_DEV_TAG --tag glua-dev-sixtyfour-fat ./docker/
+docker build --build-arg GMOD_BRANCH=x86-64 --build-arg GAME_VERSION="$sixtyfour" --build-arg GLUA_DEV_TAG="$GLUA_DEV_TAG" --tag glua-dev-sixtyfour-fat ./docker/
 ./docker/slim.sh sixtyfour "$sixtyfour" "$GLUA_DEV_TAG"
 docker image rm glua-dev-sixtyfour-fat
 docker builder prune -f
@@ -59,7 +61,7 @@ docker builder prune -f
 #--
 
 # Dev build
-docker build --build-arg GMOD_BRANCH=dev --build-arg GAME_VERSION=$dev --build-arg GLUA_DEV_TAG=$GLUA_DEV_TAG --tag glua-dev-dev-fat ./docker/
+docker build --build-arg GMOD_BRANCH=dev --build-arg GAME_VERSION="$dev" --build-arg GLUA_DEV_TAG="$GLUA_DEV_TAG" --tag glua-dev-dev-fat ./docker/
 ./docker/slim.sh dev "$dev" "$GLUA_DEV_TAG"
 docker image rm glua-dev-dev-fat
 docker builder prune -f
@@ -72,7 +74,7 @@ docker builder prune -f
 #--
 
 # Prerelease build
-docker build --build-arg GMOD_BRANCH=prerelease --build-arg GAME_VERSION=$prerelease --build-arg GLUA_DEV_TAG=$GLUA_DEV_TAG --tag glua-dev-prerelease-fat ./docker/
+docker build --build-arg GMOD_BRANCH=prerelease --build-arg GAME_VERSION="$prerelease" --build-arg GLUA_DEV_TAG="$GLUA_DEV_TAG" --tag glua-dev-prerelease-fat ./docker/
 ./docker/slim.sh prerelease "$prerelease" "$GLUA_DEV_TAG"
 docker image rm glua-dev-prerelease-fat
 docker builder prune -f

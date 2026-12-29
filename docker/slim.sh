@@ -1,6 +1,6 @@
-branch=$1 # Branch name
-version=$2 # Game version
-tag=$3 # Gluadev tag
+#!/bin/bash
+
+branch=$1
 
 slim build \
     --target "glua-dev-$branch-fat" \
