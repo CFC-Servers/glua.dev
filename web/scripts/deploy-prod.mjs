@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const GRACE_SECONDS = 15;
-const ALERT_MESSAGE = `⚠️ We're pushing an update in ${GRACE_SECONDS}s — your session will be closed, sorry about that 🥀 You'll still be able to view its logs afterward, and you can start a new session anytime!`;
+const ALERT_MESSAGE = `⚠️ We're pushing an update in ${GRACE_SECONDS}s. Your session will be closed, sorry about that 🥀 You'll still be able to view its logs afterward, and you can start a new session anytime!`;
 
 function run(command, args) {
   return new Promise((resolve, reject) => {
@@ -28,7 +28,7 @@ console.log(`[deploy-prod] broadcasting heads-up to active sessions…`);
 try {
   await run("node", [join(__dirname, "prod-alert.mjs"), ALERT_MESSAGE]);
 } catch (e) {
-  console.warn(`[deploy-prod] alert failed (${e.message}) — continuing anyway`);
+  console.warn(`[deploy-prod] alert failed (${e.message}), continuing anyway`);
 }
 
 console.log(`[deploy-prod] waiting ${GRACE_SECONDS}s so users can read the message…`);

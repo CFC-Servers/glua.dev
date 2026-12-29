@@ -43,7 +43,7 @@ export function renderLandingPage(): string {
   <p>Each session boots a real dedicated GMod server in a container. Your agent runs Lua in the server realm with <code>run_code</code> and reads the console output back, so it can actually verify the code it writes instead of guessing.</p>
 
   <h2>Setup</h2>
-  <p>You need an API key: sign in at <a href="https://glua.dev/account">glua.dev/account</a> (free, via GitHub) and create one. Then add the server to your agent.</p>
+  <p>You need an API key: sign in at <a href="https://glua.dev/account">glua.dev/account</a> (free, via GitHub) and create one. The key is shown once, along with these same commands with your key already filled in.</p>
   <p>Claude Code:</p>
   <pre><code>claude mcp add --transport http glua https://mcp.glua.dev/mcp \\
   --header "Authorization: Bearer glua_YOUR_KEY"</code></pre>
@@ -79,6 +79,9 @@ export function renderLandingPage(): string {
     </table>
   </div>
   <p class="sub">Agents get their own capacity pool, so they never take slots from people using <a href="https://glua.dev">glua.dev</a> in the browser.</p>
+
+  <h2>Working on a real project?</h2>
+  <p>Consider <a href="https://github.com/CFC-Servers/GLuaTest/#using-gluatest-with-ai-coding-agents">GLuaTest</a> instead: its Claude Code plugin (and agent skill) runs a GMod server on your own machine via Docker, so there are no session or daily limits, and your agent can run your project's actual test suite rather than throwaway snippets. That usually gets better results. This hosted server is best for quick experiments when you can't run containers locally.</p>
 </main>
 </body>
 </html>`;

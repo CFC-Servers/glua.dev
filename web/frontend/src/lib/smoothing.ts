@@ -1,5 +1,5 @@
 /**
- * Exponential moving average — blends each new sample into a running state
+ * Exponential moving average: blends each new sample into a running state
  * to dampen jitter. Lower alpha is smoother but laggier; 0.3 is a reasonable
  * default for noisy metrics like CPU usage
  *

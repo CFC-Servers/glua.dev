@@ -82,7 +82,7 @@ do
     local seenScripts = Harness.seenScripts
     local seenFile = dataDir .. "/seen.txt"
 
-    --- Rehydrates seenScripts from disk — a map change re-runs
+    --- Rehydrates seenScripts from disk: a map change re-runs
     --- autorun/harness.lua, and without this every prior script re-executes
     local function loadSeen()
         local content = file_Read( seenFile, "DATA" )

@@ -11,7 +11,7 @@ if (!message) {
 const token = process.env.GLUA_BROADCAST_TOKEN;
 const base = process.env.GLUA_PROD_URL ?? "https://glua.dev";
 if (!token) {
-  console.error("GLUA_BROADCAST_TOKEN is not set — add it to web/.env");
+  console.error("GLUA_BROADCAST_TOKEN is not set, it belongs in web/.env");
   process.exit(1);
 }
 

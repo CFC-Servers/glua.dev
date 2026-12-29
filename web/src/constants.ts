@@ -23,9 +23,9 @@ export const SESSION_TIMING = {
 /** Timing for MCP agent sessions: much shorter than human ones, no extensions, closed quickly when idle */
 export const AGENT_SESSION_TIMING = {
   /** How long an agent session lasts, there are no extensions */
-  duration: 5 * 60_000,
+  duration: 3 * 60_000,
   /** Sessions with no run_code call for this long are closed early */
-  idleLimit: 2 * 60_000,
+  idleLimit: 60_000,
   /** How long start_session blocks before handing back a still-booting session, kept under common MCP client tool timeouts */
   startSessionWait: 45_000,
   /** run_code returns once the console has been quiet for this long */

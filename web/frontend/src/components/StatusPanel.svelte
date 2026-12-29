@@ -25,7 +25,7 @@
     }
 
     $: inactive = $sessionState === "closed" || $sessionState === "readonly";
-    $: minTimeRemaining = $sessionTimeRemaining > 0 ? formatTime($sessionTimeRemaining) : "—:—";
+    $: minTimeRemaining = $sessionTimeRemaining > 0 ? formatTime($sessionTimeRemaining) : "--:--";
 
     function computeDuration() {
         const meta = $sessionMetadata;

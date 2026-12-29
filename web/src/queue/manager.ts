@@ -166,7 +166,7 @@ export class SessionManager extends DurableObject<Env> {
         notify.warning(this.env, {
           title: "Missing CF-Connecting-IP",
           description:
-            "A request reached SessionManager without a CF-Connecting-IP header — per-IP rate limiting is disabled for this session",
+            "A request reached SessionManager without a CF-Connecting-IP header, so per-IP rate limiting is disabled for this session",
           context: parseContext(request.headers.get(OBS_CONTEXT_HEADER)),
         }),
       );

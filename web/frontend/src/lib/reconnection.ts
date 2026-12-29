@@ -94,7 +94,7 @@ function messageForCloseReason(reason: string): string {
   const known = reason as CloseReason;
   switch (known) {
     case "timer_expired": return "\u001b[33mSession expired.\u001b[0m";
-    case "deploy_rollout": return "\u001b[33mSession ended — we pushed an update.\u001b[0m";
+    case "deploy_rollout": return "\u001b[33mSession ended: we pushed an update.\u001b[0m";
     case "clean": return "\u001b[90mSession ended.\u001b[0m";
     case "agent_shutdown":
     case "container_stopped":

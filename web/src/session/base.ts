@@ -431,7 +431,7 @@ export class BaseSession extends Container<Env> {
 
     if (this.startRetries >= MAX_START_RETRIES || budgetSpent) {
       this.systemLog(
-        `\u001b[31mGave up after ${attempt} attempt(s) over ${Math.round(elapsed / 1000)}s. The game server never finished booting — this is a glua.dev problem, not your script.\u001b[0m`,
+        `\u001b[31mGave up after ${attempt} attempt(s) over ${Math.round(elapsed / 1000)}s. The game server never finished booting. This is a glua.dev problem, not your script.\u001b[0m`,
       );
       await this.closeSession("container_start_failed");
       return;
@@ -457,7 +457,7 @@ export class BaseSession extends Container<Env> {
         type: "SYSTEM_NOTICE",
         payload: {
           message:
-            "We just pushed an update to glua.dev. We can't hot-swap running sessions (yet), so yours had to be closed — sorry about that 🥀 Start a new one to pick up where you left off!",
+            "We just pushed an update to glua.dev. We can't hot-swap running sessions (yet), so yours had to be closed. Sorry about that 🥀 Start a new one to pick up where you left off!",
         },
       });
 
@@ -753,7 +753,7 @@ export class BaseSession extends Container<Env> {
   async checkProvisioning() {
     if (this.sessionState !== "PROVISIONING") return;
     this.systemLog(
-      `\u001b[31mNo agent connected within ${SESSION_TIMING.provisioningBudget / 1000}s — giving up on this session.\u001b[0m`,
+      `\u001b[31mNo agent connected within ${SESSION_TIMING.provisioningBudget / 1000}s, giving up on this session.\u001b[0m`,
     );
     await this.closeSession("container_start_failed");
   }

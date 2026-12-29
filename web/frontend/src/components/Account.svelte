@@ -17,7 +17,27 @@
     let newKeyLabel = "";
     let mintedKey: string | null = null;
     let creating = false;
-    let copied = false;
+    let copied = "";
+
+    $: addCommand = mintedKey
+        ? `claude mcp add --transport http glua https://mcp.glua.dev/mcp --header "Authorization: Bearer ${mintedKey}"`
+        : "";
+
+    $: configJson = mintedKey
+        ? JSON.stringify(
+              {
+                  mcpServers: {
+                      glua: {
+                          type: "http",
+                          url: "https://mcp.glua.dev/mcp",
+                          headers: { Authorization: `Bearer ${mintedKey}` },
+                      },
+                  },
+              },
+              null,
+              2,
+          )
+        : "";
 
     onMount(async () => {
         if (new URLSearchParams(window.location.search).get("error") === "login-failed") {
@@ -69,7 +89,7 @@
             }
 
             mintedKey = data.key;
-            copied = false;
+            copied = "";
             newKeyLabel = "";
 
             await refresh();
@@ -99,11 +119,9 @@
         }
     }
 
-    async function copyKey() {
-        if (!mintedKey) return;
-
-        await navigator.clipboard.writeText(mintedKey);
-        copied = true;
+    async function copy(text: string, which: string) {
+        await navigator.clipboard.writeText(text);
+        copied = which;
     }
 
     async function signOut() {
@@ -166,10 +184,22 @@
 
                 {#if mintedKey}
                     <div class="bg-gray-900 border border-indigo-500 rounded-md p-4 mb-4">
-                        <p class="text-gray-300 text-sm mb-2">Copy this key now — it won't be shown again.</p>
+                        <p class="text-gray-300 text-sm mb-2">Copy this key now: it won't be shown again.</p>
                         <div class="flex items-center gap-2">
                             <code class="text-indigo-300 font-mono text-sm break-all flex-1">{mintedKey}</code>
-                            <button on:click={copyKey} class="bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold py-1 px-3 rounded transition-colors shrink-0">{copied ? "Copied" : "Copy"}</button>
+                            <button on:click={() => copy(mintedKey ?? "", "key")} class="bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold py-1 px-3 rounded transition-colors shrink-0">{copied === "key" ? "Copied" : "Copy"}</button>
+                        </div>
+
+                        <p class="text-gray-400 text-sm mt-5 mb-2">Add it to Claude Code:</p>
+                        <div class="flex items-start gap-2">
+                            <pre class="bg-gray-800 rounded-md p-3 text-xs text-gray-300 overflow-x-auto whitespace-pre-wrap break-all flex-1 m-0"><code>{addCommand}</code></pre>
+                            <button on:click={() => copy(addCommand, "command")} class="bg-gray-700 hover:bg-gray-600 text-white text-sm font-bold py-1 px-3 rounded transition-colors shrink-0">{copied === "command" ? "Copied" : "Copy"}</button>
+                        </div>
+
+                        <p class="text-gray-400 text-sm mt-4 mb-2">Or any MCP client that speaks streamable HTTP:</p>
+                        <div class="flex items-start gap-2">
+                            <pre class="bg-gray-800 rounded-md p-3 text-xs text-gray-300 overflow-x-auto flex-1 m-0"><code>{configJson}</code></pre>
+                            <button on:click={() => copy(configJson, "config")} class="bg-gray-700 hover:bg-gray-600 text-white text-sm font-bold py-1 px-3 rounded transition-colors shrink-0">{copied === "config" ? "Copied" : "Copy"}</button>
                         </div>
                     </div>
                 {/if}
