@@ -1,5 +1,6 @@
 <script lang="ts">
     import { onMount } from "svelte";
+    import { freshKey, navigate } from "../lib/stores";
 
     interface KeyInfo {
         id: string;
@@ -15,29 +16,8 @@
     let keys: KeyInfo[] = [];
     let error = "";
     let newKeyLabel = "";
-    let mintedKey: string | null = null;
     let creating = false;
-    let copied = "";
-
-    $: addCommand = mintedKey
-        ? `claude mcp add --transport http glua https://mcp.glua.dev/mcp --header "Authorization: Bearer ${mintedKey}"`
-        : "";
-
-    $: configJson = mintedKey
-        ? JSON.stringify(
-              {
-                  mcpServers: {
-                      glua: {
-                          type: "http",
-                          url: "https://mcp.glua.dev/mcp",
-                          headers: { Authorization: `Bearer ${mintedKey}` },
-                      },
-                  },
-              },
-              null,
-              2,
-          )
-        : "";
+    let copied = false;
 
     onMount(async () => {
         if (new URLSearchParams(window.location.search).get("error") === "login-failed") {
@@ -88,8 +68,8 @@
                 return;
             }
 
-            mintedKey = data.key;
-            copied = "";
+            freshKey.set(data.key);
+            copied = false;
             newKeyLabel = "";
 
             await refresh();
@@ -112,6 +92,11 @@
                 return;
             }
 
+            const revoked = keys.find((key) => key.id === id);
+            if (revoked && $freshKey?.endsWith(revoked.suffix)) {
+                freshKey.set(null);
+            }
+
             await refresh();
         } catch (e) {
             console.error("Failed to revoke key:", e);
@@ -119,9 +104,11 @@
         }
     }
 
-    async function copy(text: string, which: string) {
-        await navigator.clipboard.writeText(text);
-        copied = which;
+    async function copyKey() {
+        if (!$freshKey) return;
+
+        await navigator.clipboard.writeText($freshKey);
+        copied = true;
     }
 
     async function signOut() {
@@ -131,7 +118,7 @@
             console.error("Failed to sign out:", e);
         }
 
-        mintedKey = null;
+        freshKey.set(null);
         state = "signed-out";
     }
 
@@ -159,7 +146,7 @@
             <div class="bg-gray-800 rounded-lg p-8">
                 <p class="text-gray-300 mb-4">Signing in gets you:</p>
                 <ul class="text-gray-400 text-sm space-y-2 mb-6 list-disc list-inside">
-                    <li><span class="text-gray-300">API keys</span>: plug glua.dev into your coding agent so it can test GLua in a real GMod server</li>
+                    <li><span class="text-gray-300">API keys</span>: let other tools use glua.dev as you, like <a href="/mcp" class="text-indigo-400 hover:text-indigo-300 transition-colors">a coding agent testing GLua on a real GMod server</a></li>
                     <li><span class="text-gray-300">Future perks</span>: accounts will get more generous limits</li>
                 </ul>
                 <div class="text-center">
@@ -180,27 +167,17 @@
 
             <div class="bg-gray-800 rounded-lg p-6">
                 <h2 class="text-lg font-bold text-white mb-1">API keys</h2>
-                <p class="text-gray-500 text-sm mb-4">Your agent uses one of these to connect.</p>
+                <p class="text-gray-500 text-sm mb-4">Keys let other tools use glua.dev as you.</p>
 
-                {#if mintedKey}
+                {#if $freshKey}
                     <div class="bg-gray-900 border border-indigo-500 rounded-md p-4 mb-4">
                         <p class="text-gray-300 text-sm mb-2">Copy this key now: it won't be shown again.</p>
                         <div class="flex items-center gap-2">
-                            <code class="text-indigo-300 font-mono text-sm break-all flex-1">{mintedKey}</code>
-                            <button on:click={() => copy(mintedKey ?? "", "key")} class="bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold py-1 px-3 rounded transition-colors shrink-0">{copied === "key" ? "Copied" : "Copy"}</button>
+                            <code class="text-indigo-300 font-mono text-sm break-all flex-1">{$freshKey}</code>
+                            <button on:click={copyKey} class="bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold py-1 px-3 rounded transition-colors shrink-0">{copied ? "Copied" : "Copy"}</button>
                         </div>
 
-                        <p class="text-gray-400 text-sm mt-5 mb-2">Add it to Claude Code:</p>
-                        <div class="flex items-start gap-2">
-                            <pre class="bg-gray-800 rounded-md p-3 text-xs text-gray-300 overflow-x-auto whitespace-pre-wrap break-all flex-1 m-0"><code>{addCommand}</code></pre>
-                            <button on:click={() => copy(addCommand, "command")} class="bg-gray-700 hover:bg-gray-600 text-white text-sm font-bold py-1 px-3 rounded transition-colors shrink-0">{copied === "command" ? "Copied" : "Copy"}</button>
-                        </div>
-
-                        <p class="text-gray-400 text-sm mt-4 mb-2">Or any MCP client that speaks streamable HTTP:</p>
-                        <div class="flex items-start gap-2">
-                            <pre class="bg-gray-800 rounded-md p-3 text-xs text-gray-300 overflow-x-auto flex-1 m-0"><code>{configJson}</code></pre>
-                            <button on:click={() => copy(configJson, "config")} class="bg-gray-700 hover:bg-gray-600 text-white text-sm font-bold py-1 px-3 rounded transition-colors shrink-0">{copied === "config" ? "Copied" : "Copy"}</button>
-                        </div>
+                        <p class="text-gray-400 text-sm mt-4">Use it with: <a href="/mcp" on:click|preventDefault={() => navigate("/mcp")} class="text-indigo-400 hover:text-indigo-300 transition-colors">your coding agent →</a></p>
                     </div>
                 {/if}
 

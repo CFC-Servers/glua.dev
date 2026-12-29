@@ -10,6 +10,17 @@ export const viewingScript = writable<{ name: string; content: string } | null>(
 export const sessionMetadata = writable<SessionMetadata | null>(null);
 export const sessionTimer = writable<SessionTimerPayload | null>(null);
 
+/** An API key created during this visit, kept in memory only so other pages can fill it into their instructions */
+export const freshKey = writable<string | null>(null);
+
+export const path = writable(window.location.pathname);
+
+/** Switches pages without a reload, which is what keeps freshKey alive between them */
+export function navigate(to: string) {
+    window.history.pushState({}, "", to);
+    path.set(to);
+}
+
 const clock = readable(Date.now(), (set) => {
     const id = setInterval(() => set(Date.now()), 1000);
     return () => clearInterval(id);

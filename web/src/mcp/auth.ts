@@ -1,4 +1,4 @@
-import { agentPlanLimits } from "../constants";
+import { agentPlanLimits } from "@glua/shared";
 import { sha256Hex } from "../utils";
 import type { McpEnv } from "./env";
 

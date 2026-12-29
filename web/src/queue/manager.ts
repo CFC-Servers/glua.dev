@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { SessionType } from "@glua/shared";
-import { MAX_SESSIONS_PER_IP, VALID_SESSION_TYPES } from "@glua/shared";
-import { AGENT_CAPACITY, CAPACITY, QUEUE_TIMING, SESSION_TIMING } from "../constants";
+import { AGENT_CAPACITY, MAX_SESSIONS_PER_IP, VALID_SESSION_TYPES } from "@glua/shared";
+import { CAPACITY, QUEUE_TIMING, SESSION_TIMING } from "../constants";
 import type { Env } from "../env";
 import { type CapacitySnapshot, notify, OBS_CONTEXT_HEADER, parseContext } from "../observability";
 import { hashIP, readSessionLogs, sessionStub } from "../utils";

@@ -1,8 +1,7 @@
 import { Container } from "@cloudflare/containers";
 import type { AgentMessage, ClientMessage, ScriptEntry, ServerMessage, SessionMetadata } from "@glua/shared";
-import { MAX_SCRIPT_SIZE, MAX_SCRIPTS_PER_SESSION } from "@glua/shared";
+import { AGENT_SESSION_TIMING, MAX_SCRIPT_SIZE, MAX_SCRIPTS_PER_SESSION } from "@glua/shared";
 import {
-  AGENT_SESSION_TIMING,
   AGENT_TOKEN_HEADER,
   MAX_START_RETRIES,
   SESSION_PROFILES,

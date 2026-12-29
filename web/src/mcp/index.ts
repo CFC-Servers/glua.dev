@@ -1,7 +1,6 @@
 import { createMcpHandler } from "agents/mcp/server";
 import { authenticateKey } from "./auth";
 import type { McpEnv } from "./env";
-import { renderLandingPage } from "./landing";
 import { createGluaServer } from "./server";
 
 export default {
@@ -9,7 +8,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === "/" && request.method === "GET") {
-      return new Response(renderLandingPage(), { headers: { "Content-Type": "text/html; charset=utf-8" } });
+      return Response.redirect("https://glua.dev/mcp", 302);
     }
 
     if (url.pathname === "/mcp") {

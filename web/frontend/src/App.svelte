@@ -6,12 +6,18 @@
   import Console from "./components/Console.svelte";
   import Editor from "./components/Editor.svelte";
   import ScriptViewer from "./components/ScriptViewer.svelte";
-  import { isEditorOpen, sessionState, scriptMap, sessionMetadata } from "./lib/stores";
+  import McpSetup from "./components/McpSetup.svelte";
+  import { isEditorOpen, path, sessionState, scriptMap, sessionMetadata } from "./lib/stores";
+
+  type View = "modal" | "loading" | "not-found" | "console" | "ip-limited" | "account" | "mcp";
+
+  const PAGE_VIEWS: Record<string, View> = { "/account": "account", "/mcp": "mcp" };
 
   let sessionId: string | null = null;
   let socket: WebSocket | null = null;
-  let view: "modal" | "loading" | "not-found" | "console" | "ip-limited" | "account" =
-    window.location.pathname === "/account" ? "account" : "modal";
+  let view: View = "modal";
+
+  $: view = PAGE_VIEWS[$path] ?? "modal";
   let ipLimit = 2;
   let readonlyLogs: string | null = null;
   let editorPanel: HTMLElement;
@@ -61,11 +67,14 @@
       }
     };
     const handleResize = () => updatePanelWidths();
+    const handlePopState = () => path.set(window.location.pathname);
     window.addEventListener("keydown", handleKeydown);
     window.addEventListener("resize", handleResize);
+    window.addEventListener("popstate", handlePopState);
     return () => {
       window.removeEventListener("keydown", handleKeydown);
       window.removeEventListener("resize", handleResize);
+      window.removeEventListener("popstate", handlePopState);
     };
   });
 
@@ -155,6 +164,8 @@
 <main class="flex flex-row h-dvh overflow-hidden relative">
   {#if view === "account"}
     <Account />
+  {:else if view === "mcp"}
+    <McpSetup />
   {:else if view === "ip-limited"}
     <IPLimited limit={ipLimit} />
   {:else if view === "modal"}

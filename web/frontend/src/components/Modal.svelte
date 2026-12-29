@@ -167,7 +167,7 @@
                 <button on:click={() => { queueError = ""; requestSession(); }} disabled={!turnstileToken} class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-8 rounded-lg transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-gray-800 focus:ring-indigo-400 disabled:bg-gray-500 disabled:cursor-wait">
                     {turnstileToken || queueError ? "Start" : "Verifying..."}
                 </button>
-                <p class="text-gray-500 text-xs mt-6"><a href="/account" class="text-indigo-400 hover:text-indigo-300 transition-colors">Account</a></p>
+                <p class="text-gray-500 text-xs mt-6"><a href="/account" class="text-indigo-400 hover:text-indigo-300 transition-colors">Account</a> · <a href="/mcp" class="text-indigo-400 hover:text-indigo-300 transition-colors">Use with a coding agent</a></p>
             </div>
         {:else}
             <div>
