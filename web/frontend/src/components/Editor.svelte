@@ -7,15 +7,21 @@
     import { oneDark } from "@codemirror/theme-one-dark";
     import { gluaTheme } from "../lib/editor-theme";
     import { sessionState } from "../lib/stores";
+    import { lspActive, lspExtensions, startLspIfAvailable } from "../lib/lsp";
+    import LspSettings from "./LspSettings.svelte";
 
     export let socket: WebSocket | null;
+    export let sessionId: string;
+    export let sessionType: string;
     export let fileName: string = "script";
 
     let runScriptButton: HTMLButtonElement;
+    let cooldownActive = false;
 
-    $: inactive = $sessionState === "closed" || $sessionState === "readonly";
+    $: sessionInactive = $sessionState === "closed" || $sessionState === "readonly";
 
-    // hoisted so undo history survives extension reconfigures
+    if (sessionId && sessionType) startLspIfAvailable(sessionId, sessionType);
+
     const editorHistory = history();
 
     const STORAGE_KEY = "glua-editor-content";
@@ -33,7 +39,9 @@ hello()
     // the editor's first on:change overwrite localStorage with the default
     function loadInitialContent(): string {
         const saved = localStorage.getItem(STORAGE_KEY);
-        return saved && saved !== "undefined" ? saved : DEFAULT_CONTENT;
+        const hasSavedScript = !!saved && saved !== "undefined";
+
+        return hasSavedScript ? saved : DEFAULT_CONTENT;
     }
 
     let value = loadInitialContent();
@@ -46,15 +54,27 @@ hello()
     function runScript() {
         if (!socket || socket.readyState !== WebSocket.OPEN) return;
         const scriptContent = value.trim();
-        if (scriptContent && !runScriptButton.disabled) {
-            socket.send(JSON.stringify({
-                type: "SCRIPT",
-                payload: { name: fileName, content: scriptContent },
-            }));
-            runScriptButton.disabled = true;
-            // TODO: re-enable when server confirms execution instead of a fixed timeout
-            setTimeout(() => { runScriptButton.disabled = false; }, 1000);
-        }
+        if (!scriptContent || cooldownActive) return;
+
+        socket.send(JSON.stringify({
+            type: "SCRIPT",
+            payload: { name: fileName, content: scriptContent },
+        }));
+
+        cooldownActive = true;
+        // TODO: re-enable when server confirms execution instead of a fixed timeout
+        setTimeout(() => { cooldownActive = false; }, 1000);
+    }
+
+    function moveCursorToEndWhenClickedBelowContent(event: MouseEvent, view: EditorView): boolean {
+        const contentBottom = view.contentDOM.getBoundingClientRect().bottom;
+        if (event.clientY <= contentBottom) return false;
+
+        view.dispatch({ selection: { anchor: view.state.doc.length } });
+        view.focus();
+        event.preventDefault();
+
+        return true;
     }
 </script>
 
@@ -74,27 +94,22 @@ hello()
                         ...historyKeymap,
                     ]),
                     EditorView.domEventHandlers({
-                        mousedown(event, view) {
-                            const contentBottom = view.contentDOM.getBoundingClientRect().bottom;
-                            if (event.clientY > contentBottom) {
-                                view.dispatch({ selection: { anchor: view.state.doc.length } });
-                                view.focus();
-                                event.preventDefault();
-                                return true;
-                            }
-                            return false;
-                        },
+                        mousedown: moveCursorToEndWhenClickedBelowContent,
                     }),
                     gluaTheme,
+                    ...$lspExtensions,
                 ]}
             />
         </div>
         <div id="editor-footer" class="flex items-center justify-end">
-            <button bind:this={runScriptButton} on:click={runScript} id="run-script-button" class="{inactive ? 'session-ended' : ''}" title="{inactive ? 'Session ended' : 'Run Script (⌘/Ctrl+Enter)'}" disabled={inactive}>
+            {#if $lspActive}
+                <LspSettings />
+            {/if}
+            <button bind:this={runScriptButton} on:click={runScript} id="run-script-button" class="{sessionInactive ? 'session-ended' : ''}" title="{sessionInactive ? 'Session ended' : 'Run Script (⌘/Ctrl+Enter)'}" disabled={sessionInactive || cooldownActive}>
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor">
                     <path d="M9.222 5.934a.5.5 0 00-.722.434v7.264a.5.5 0 00.722.434l6-3.632a.5.5 0 000-.868l-6-3.632z" />
                 </svg>
-                <span>{inactive ? "Session Ended" : "Run"}</span>
+                <span>{sessionInactive ? "Session Ended" : "Run"}</span>
             </button>
         </div>
     </div>

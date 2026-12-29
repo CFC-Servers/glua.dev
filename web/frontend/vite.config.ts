@@ -35,6 +35,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [svelte(), tailwindcss()],
   server: {
     proxy: {
+      "/ws/lsp": { target: "ws://localhost:8890", ws: true },
       "/api": { target: upstream, changeOrigin: true },
       "/ws": { target: upstream, ws: true, changeOrigin: true },
     },

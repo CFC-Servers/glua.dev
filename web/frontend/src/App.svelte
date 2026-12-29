@@ -14,6 +14,7 @@
   const PAGE_VIEWS: Record<string, View> = { "/account": "account", "/mcp": "mcp" };
 
   let sessionId: string | null = null;
+  let activeSessionType: string | null = null;
   let socket: WebSocket | null = null;
   let view: View = "modal";
 
@@ -124,6 +125,7 @@
 
   function connectWebSocket(id: string, sessionType: string) {
     sessionId = id;
+    activeSessionType = sessionType;
     const url = new URL(window.location.href);
     url.searchParams.set("session", id);
     window.history.pushState({}, "", url);
@@ -203,7 +205,7 @@
       <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
       <div id="resizer" class="hidden md:block" on:mousedown={handleMouseDown} role="separator" aria-orientation="vertical"></div>
       <div bind:this={editorPanel} class="h-full absolute inset-0 z-30 md:relative md:inset-auto md:z-auto">
-        <Editor {socket} />
+        <Editor {socket} sessionId={sessionId ?? ""} sessionType={activeSessionType ?? ""} />
       </div>
     {/if}
   {/if}

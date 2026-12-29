@@ -1,0 +1,11 @@
+{
+  "runtime.version": "LuaJIT",
+  "runtime.special": {
+    "include": "require",
+    "IncludeCS": "require"
+  },
+  "runtime.nonstandardSymbol": ["continue", "&&", "||", "!=", "!", "//"],
+  "workspace.library": ["/home/steam/gmodserver/glua-dev-workspace/library"],
+  "workspace.checkThirdParty": false,
+  "diagnostics.disable": ["undefined-global"]
+}

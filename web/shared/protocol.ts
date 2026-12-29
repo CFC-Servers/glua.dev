@@ -51,6 +51,7 @@ export interface SessionMetadata {
   gameVersion: string;
   containerTag: string;
   startedAt: number;
+  lspWorkspacePath?: string;
   endedAt?: number;
   closeReason?: CloseReason;
 }
@@ -86,4 +87,5 @@ export interface AgentMetadataPayload {
   branch: string;
   gameVersion: string;
   containerTag: string;
+  lspWorkspacePath?: string;
 }

@@ -1,0 +1,78 @@
+/* links inside completion/hover tooltips (e.g. View Wiki) */
+.cm-tooltip a {
+  color: #60a5fa;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.cm-tooltip a:hover {
+  color: #93c5fd;
+}
+
+/* hover docs: keep near the cursor instead of stretching page-wide */
+.cm-tooltip.cm-tooltip-hover {
+  max-width: 480px;
+  max-height: 420px;
+  overflow-y: auto;
+  overflow-wrap: break-word;
+  padding: 0.6rem 0.75rem;
+}
+.cm-tooltip-hover pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.cm-tooltip-hover img {
+  max-width: 100%;
+}
+
+/* tooltip chrome + markdown content (marked output is unstyled by default) */
+.cm-tooltip {
+  background: #21252b;
+  border: 1px solid #374151;
+  border-radius: 0.5rem;
+  color: #abb2bf;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+}
+.cm-tooltip p {
+  margin: 0.45em 0;
+}
+.cm-tooltip ul {
+  margin: 0.45em 0;
+  padding-left: 1.3em;
+}
+.cm-tooltip pre {
+  background: #111827;
+  border: 1px solid #374151;
+  border-radius: 0.375rem;
+  margin: 0.5em 0;
+  padding: 0.5em 0.75em;
+}
+.cm-tooltip hr {
+  border: 0;
+  border-top: 1px solid #374151;
+  margin: 0.5em 0;
+}
+/* realm badges render inline at text size */
+.cm-tooltip img {
+  height: 1.15em;
+  vertical-align: -0.2em;
+}
+
+/* lint gutter: small quiet markers, centered in the line, clear of the code */
+.cm-gutter-lint {
+  width: 1.1em;
+}
+.cm-gutter-lint .cm-gutterElement {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.cm-lint-marker {
+  width: 0.65em;
+  height: 0.65em;
+  opacity: 0.75;
+}
+.cm-gutter-lint .cm-gutterElement:hover .cm-lint-marker {
+  opacity: 1;
+}

@@ -47,6 +47,8 @@ export class BaseSession extends Container<Env> {
   private sessionState: SessionState;
   private browserSockets: Set<WebSocket>;
   private containerSocket: WebSocket | null;
+  private lspAgentSocket: WebSocket | null;
+  private lspBrowserSockets: Set<WebSocket>;
   private logBuffer: string[];
   private logLineCount: number;
   private scriptBuffer: Record<string, ScriptEntry>;
@@ -81,6 +83,8 @@ export class BaseSession extends Container<Env> {
     this.sessionState = "NEW";
     this.browserSockets = new Set();
     this.containerSocket = null;
+    this.lspAgentSocket = null;
+    this.lspBrowserSockets = new Set();
     this.logBuffer = [];
     this.logLineCount = 0;
     this.scriptBuffer = {};
@@ -118,7 +122,7 @@ export class BaseSession extends Container<Env> {
       return new Response("WebSocket request missing session ID.", { status: 400 });
     }
 
-    if (url.pathname === "/ws/agent" && !this.isValidAgentToken(request)) {
+    if ((url.pathname === "/ws/agent" || url.pathname === "/ws/lsp-agent") && !this.isValidAgentToken(request)) {
       return new Response("Forbidden", { status: 403 });
     }
 
@@ -133,12 +137,20 @@ export class BaseSession extends Container<Env> {
       }
     }
 
+    if (url.pathname === "/ws/lsp" && !this.lspAgentSocket) {
+      return new Response("LSP agent not connected.", { status: 503 });
+    }
+
     const [client, server] = Object.values(new WebSocketPair());
 
     if (url.pathname === "/ws/agent") {
       this.handleAgentConnection(server);
+    } else if (url.pathname === "/ws/lsp-agent") {
+      this.handleLspAgentConnection(server);
     } else if (url.pathname === "/ws/browser") {
       this.handleBrowserWebSocket(server, sessionId);
+    } else if (url.pathname === "/ws/lsp") {
+      this.handleLspBrowserSocket(server);
     } else {
       return new Response("Unknown WebSocket endpoint.", { status: 404 });
     }
@@ -422,6 +434,72 @@ export class BaseSession extends Container<Env> {
     }
   }
 
+  // ── LSP relay ──
+  // the wire contract is one JSON-RPC message per text frame, in both directions
+  // one shared language server per session: a second live tab shares doc state and response ids
+
+  private handleLspAgentConnection(ws: WebSocket): void {
+    ws.accept();
+
+    this.lspAgentSocket = ws;
+    console.log(`[lsp] agent connected (session ${this.sessionId})`);
+
+    ws.addEventListener("message", (msg) => this.forwardToLspBrowsers(String(msg.data)));
+    ws.addEventListener("close", () => this.onLspAgentSocketClosed(ws));
+    ws.addEventListener("error", () => this.onLspAgentSocketClosed(ws));
+  }
+
+  private handleLspBrowserSocket(ws: WebSocket): void {
+    ws.accept();
+
+    this.lspBrowserSockets.add(ws);
+
+    ws.addEventListener("message", (msg) => this.relayToLspAgent(String(msg.data)));
+    ws.addEventListener("close", () => this.lspBrowserSockets.delete(ws));
+  }
+
+  private onLspAgentSocketClosed(ws: WebSocket): void {
+    if (this.lspAgentSocket !== ws) return;
+
+    this.lspAgentSocket = null;
+    console.log(`[lsp] agent disconnected (session ${this.sessionId})`);
+
+    this.closeLspBrowserSockets();
+  }
+
+  private relayToLspAgent(data: string): void {
+    const agent = this.lspAgentSocket;
+    if (!agent || agent.readyState !== WebSocket.OPEN) return;
+
+    try {
+      agent.send(data);
+    } catch (e) {
+      console.error("Failed to relay LSP message to agent:", e);
+    }
+  }
+
+  private forwardToLspBrowsers(data: string): void {
+    this.lspBrowserSockets.forEach((ws) => {
+      try {
+        ws.send(data);
+      } catch {
+        this.lspBrowserSockets.delete(ws);
+      }
+    });
+  }
+
+  private closeLspBrowserSockets(): void {
+    this.lspBrowserSockets.forEach((ws) => {
+      try {
+        ws.close(1000, "LSP agent disconnected.");
+      } catch {
+        /* socket already closed */
+      }
+    });
+
+    this.lspBrowserSockets.clear();
+  }
+
   // ── Container lifecycle ──
 
   private async startContainer(sessionId: string) {
@@ -545,6 +623,7 @@ export class BaseSession extends Container<Env> {
               branch: p.branch,
               gameVersion: p.gameVersion,
               containerTag: p.containerTag,
+              lspWorkspacePath: typeof p.lspWorkspacePath === "string" ? p.lspWorkspacePath : undefined,
               startedAt: Date.now(),
             };
 
@@ -704,6 +783,17 @@ export class BaseSession extends Container<Env> {
         /* socket already closed */
       }
     });
+
+    if (this.lspAgentSocket) {
+      try {
+        this.lspAgentSocket.close(1000, "Session closed.");
+      } catch {
+        /* socket already closed */
+      }
+    }
+    this.lspAgentSocket = null;
+
+    this.closeLspBrowserSockets();
 
     await this.flushLogsToR2();
     await this.flushSessionToR2();

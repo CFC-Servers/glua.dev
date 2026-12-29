@@ -8,6 +8,26 @@ COPY agent/ ./
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /go-agent .
 
 
+FROM alpine:3.20 AS luals-fetcher
+ARG LUALS_VERSION=3.19.2
+ARG LUALS_SHA256=93ad326b10f6c00911dd8c450fa098332dbd8f9f45d1052f5636a2d54479b947
+RUN apk add --no-cache curl \
+    && curl -fsSL -o /tmp/luals.tar.gz "https://github.com/LuaLS/lua-language-server/releases/download/${LUALS_VERSION}/lua-language-server-${LUALS_VERSION}-linux-x64.tar.gz" \
+    && echo "${LUALS_SHA256}  /tmp/luals.tar.gz" | sha256sum -c \
+    && mkdir /luals \
+    && tar -xzf /tmp/luals.tar.gz -C /luals
+
+
+FROM alpine:3.20 AS glua-defs-fetcher
+ARG GLUA_DEFS_COMMIT=b0150ff772839a0365cdd986b8e788cdc20f1a89
+# the Facepunch wiki moved to gmodwiki.com
+RUN apk add --no-cache git \
+    && git init --quiet /glua-api-snippets \
+    && git -C /glua-api-snippets fetch --depth 1 https://github.com/luttje/glua-api-snippets.git "${GLUA_DEFS_COMMIT}" \
+    && git -C /glua-api-snippets checkout --quiet FETCH_HEAD \
+    && find /glua-api-snippets/library -type f -name "*.lua" -exec sed -i "s|wiki\.facepunch\.com/gmod/|gmodwiki.com/|g" {} +
+
+
 FROM ghcr.io/cfc-servers/steamcmd:latest
 
 ARG GMOD_BRANCH=live
@@ -21,6 +41,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends --no-install-su
 ARG home=/home/steam
 ARG gmodroot=$home/gmodserver
 ARG server=$home/gmodserver/garrysmod
+ARG lsp_workspace=$gmodroot/glua-dev-workspace
 
 # Note: install commands are intentionally duplicated because it fails sometimes when only running them once?...
 # ref: https://github.com/CFC-Servers/GLuaTest/pull/108
@@ -60,6 +81,11 @@ RUN mkdir -v "$home/metadata" && \
     echo "${GMOD_BRANCH}" > "$home/metadata/game_branch.txt" && \
     echo "${GLUA_DEV_TAG}" > "$home/metadata/container_tag.txt"
 
+COPY --from=luals-fetcher --chown=steam:steam /luals $home/luals
+COPY --from=glua-defs-fetcher --chown=steam:steam /glua-api-snippets/library $lsp_workspace/library
+COPY --chown=steam:steam luarc.json $lsp_workspace/.luarc.json
+
+ENV LSP_BIN=$home/luals/bin/lua-language-server
 ENV GMOD_BRANCH=${GMOD_BRANCH}
 
 EXPOSE 8080

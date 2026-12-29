@@ -102,6 +102,7 @@ func main() {
 	go tailLogs(ctx, writeChan)
 	go sendHealthStats(ctx, writeChan)
 	go awaitServerAndMonitor(ctx, writeChan, cancel)
+	go runLspBridge(ctx)
 
 	listenForCommands(ctx, conn)
 	shutdown(writeChan, cancel, "", 0)
@@ -207,9 +208,7 @@ func waitForAndReadPID(ctx context.Context, path string, timeout time.Duration) 
 	}
 }
 
-func connectToWorker(ctx context.Context) (*websocket.Conn, error) {
-	versionString := getGameVersionString()
-
+func dialWorkerSocket(ctx context.Context, path string) (*websocket.Conn, error) {
 	u, err := url.Parse(workerURL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse WORKER_URL: %w", err)
@@ -218,11 +217,11 @@ func connectToWorker(ctx context.Context) (*websocket.Conn, error) {
 	if strings.HasPrefix(workerURL, "http://") {
 		u.Scheme = "ws"
 	}
-	u.Path = "/ws/agent"
+	u.Path = path
 
 	q := u.Query()
 	q.Set("session", sessionID)
-	q.Set("type", versionString)
+	q.Set("type", getGameVersionString())
 	u.RawQuery = q.Encode()
 
 	// Prove to the worker that we're the container it started, not a browser that guessed the session ID
@@ -244,7 +243,7 @@ var dialer = &websocket.Dialer{
 func connectToWorkerWithRetry(ctx context.Context) (*websocket.Conn, error) {
 	var lastErr error
 	for attempt := 1; attempt <= 5; attempt++ {
-		conn, err := connectToWorker(ctx)
+		conn, err := dialWorkerSocket(ctx, "/ws/agent")
 		if err == nil {
 			return conn, nil
 		}
@@ -356,13 +355,18 @@ func killStaleServer(pid int, age int64, writeChan chan<- WebSocketMessageOut, c
 }
 
 func sendMetadata(writeChan chan<- WebSocketMessageOut) {
+	payload := map[string]string{
+		"branch":       gameBranch,
+		"gameVersion":  gameVersion,
+		"containerTag": containerTag,
+	}
+	if os.Getenv("LSP_BIN") != "" {
+		payload["lspWorkspacePath"] = lspWorkspace
+	}
+
 	message := WebSocketMessageOut{
-		Type: "METADATA",
-		Payload: map[string]string{
-			"branch":       gameBranch,
-			"gameVersion":  gameVersion,
-			"containerTag": containerTag,
-		},
+		Type:    "METADATA",
+		Payload: payload,
 	}
 	writeChan <- message
 }
