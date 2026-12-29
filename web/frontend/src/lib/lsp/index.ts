@@ -8,16 +8,16 @@ import {
   type CompletionContext,
   type CompletionResult,
 } from "@codemirror/autocomplete";
-import { EditorState, Prec, type Extension } from "@codemirror/state";
+import { Prec, type Extension } from "@codemirror/state";
 import { EditorView, hoverTooltip, keymap, tooltips } from "@codemirror/view";
-import { linter, lintGutter, setDiagnosticsEffect, type Diagnostic } from "@codemirror/lint";
+import { linter, lintGutter, type Diagnostic } from "@codemirror/lint";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { get, writable } from "svelte/store";
 import { sessionMetadata, sessionState } from "../stores";
 import { completionResult, completionTrigger, lspPosition } from "./completion";
 import { completionDocs, openDocsReference, scrollDocs, type CompletionDocs } from "./completion-docs";
-import { blankLiterals, readableMessage } from "./diagnostics";
+import { calmDiagnostics } from "./diagnostics";
 import { layoutDocumentation, realmBadge, renderInlineCode } from "./documentation";
 import { placeDocsCard } from "./placement";
 import { disabledFeatureRules, type LspSettings } from "./settings";
@@ -222,7 +222,7 @@ function connectLanguageServer(ws: WebSocket, rootUri: string): void {
         ...otherFeatures,
 
         linter(null),
-        readableDiagnostics,
+        calmDiagnostics(renderInlineCode),
 
         // renders left of the line numbers
         Prec.high(lintGutter({ markerFilter: withoutHints })),
@@ -263,20 +263,6 @@ function dismissFinishedCompletion(view: EditorView): boolean {
 function withoutHints(diagnostics: readonly Diagnostic[]): Diagnostic[] {
   return diagnostics.filter(({ severity }) => severity === "error" || severity === "warning");
 }
-
-const readableDiagnostics = EditorState.transactionFilter.of((transaction) => {
-  const diagnostics = transaction.effects.flatMap((effect) => (effect.is(setDiagnosticsEffect) ? effect.value : []));
-  if (diagnostics.length === 0) return transaction;
-
-  const code = blankLiterals(transaction.startState.doc.toString());
-
-  const readable = diagnostics.map((diagnostic) => {
-    const message = readableMessage(diagnostic, code);
-    return { ...diagnostic, message, renderMessage: () => renderInlineCode(message) };
-  });
-
-  return [transaction, { effects: setDiagnosticsEffect.of(readable) }];
-});
 
 async function requestCompletion(
   context: CompletionContext,

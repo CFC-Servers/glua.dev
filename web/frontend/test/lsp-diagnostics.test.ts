@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blankLiterals, readableMessage } from "../src/lib/lsp/diagnostics.ts";
+import { forEachDiagnostic, linter, setDiagnostics, type Diagnostic } from "@codemirror/lint";
+import { EditorState } from "@codemirror/state";
+import { blankLiterals, calmDiagnostics, finishedWriting, readableMessage } from "../src/lib/lsp/diagnostics.ts";
 
 const missing = "This function requires 3 argument(s) but instead it is receiving 1.";
 const extra = "This function expects a maximum of 2 argument(s) but instead it is receiving 3.";
@@ -29,4 +31,60 @@ test("plain calls keep the server's count", () => {
 test("deprecation reasons read as a sentence and other messages stay as they are", () => {
   assert.equal(read("a()", "a()", "Deprecated.(Use b instead.)"), "Deprecated. Use b instead.");
   assert.equal(read("a()", "a()", "Unused local `a`."), "Unused local `a`.");
+});
+
+function problem(from: number, message: string, severity: Diagnostic["severity"] = "warning"): Diagnostic {
+  return { from, to: from + 1, message, severity };
+}
+
+function editor(doc: string) {
+  let state = EditorState.create({ doc, extensions: [linter(null), calmDiagnostics(() => document.createTextNode(""))] });
+
+  return {
+    type: (at: number, insert: string) => {
+      state = state.update({ changes: { from: at, insert }, userEvent: "input.type" }).state;
+    },
+    report: (...problems: Diagnostic[]) => {
+      state = state.update(setDiagnostics(state, problems)).state;
+    },
+    finish: () => {
+      state = state.update({ effects: finishedWriting.of(null) }).state;
+    },
+    visible: () => {
+      const messages: string[] = [];
+      forEachDiagnostic(state, ({ message }) => messages.push(message));
+      return messages;
+    },
+  };
+}
+
+test("new problems wait until writing has finished", () => {
+  const { type, report, finish, visible } = editor("one\ntwo\n");
+
+  report(problem(0, "old"), problem(1, "fixable"));
+  assert.deepEqual(visible(), ["old", "fixable"]);
+
+  type(8, "x");
+  report(problem(0, "old"), problem(8, "new"));
+  assert.deepEqual(visible(), ["old"]);
+
+  finish();
+  assert.deepEqual(visible(), ["old", "new"]);
+});
+
+test("one mistake shows one error", () => {
+  const { report, visible } = editor("one\ntwo\n");
+
+  report(problem(0, "first", "error"), problem(2, "warning"), problem(4, "second", "error"));
+  assert.deepEqual(visible(), ["first"]);
+
+  report(problem(2, "warning"));
+  assert.deepEqual(visible(), ["warning"]);
+});
+
+test("style hints are dropped and unused code is kept", () => {
+  const { report, visible } = editor("one\ntwo\n");
+
+  report(problem(0, "Line with spaces only.", "info"), problem(1, "Empty block.", "info"), problem(4, "Unused local `a`.", "info"));
+  assert.deepEqual(visible(), ["Unused local `a`."]);
 });

@@ -3,6 +3,7 @@
     import { EditorView, keymap } from "@codemirror/view";
     import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
     import { StreamLanguage } from "@codemirror/language";
+    import { Prec } from "@codemirror/state";
     import { lua } from "../lib/lua-mode";
     import { oneDark } from "@codemirror/theme-one-dark";
     import { gluaTheme } from "../lib/editor-theme";
@@ -87,9 +88,11 @@ hello()
                 theme={oneDark}
                 extensions={[
                     editorHistory,
-                    keymap.of([
+                    Prec.high(keymap.of([
                         { key: "Mod-Enter", run: () => { runScript(); return true; } },
                         { key: "Ctrl-Enter", run: () => { runScript(); return true; } },
+                    ])),
+                    keymap.of([
                         ...defaultKeymap,
                         ...historyKeymap,
                     ]),

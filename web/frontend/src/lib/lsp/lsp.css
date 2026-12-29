@@ -419,13 +419,10 @@
   }
 }
 
-/* the line being completed is unfinished, so its errors wait until the popup closes */
-.cm-editor:has(.cm-tooltip-autocomplete) .cm-activeLine .cm-lintRange {
+/* unused code */
+.cm-editor .cm-lintRange-info {
   background-image: none;
-}
-.cm-editor:has(.cm-tooltip-autocomplete) .cm-activeLine .cm-lintPoint::after,
-.cm-editor:has(.cm-tooltip-autocomplete) .cm-gutter-lint .cm-activeLineGutter > * {
-  visibility: hidden;
+  opacity: 0.75;
 }
 
 /* other uses of the symbol under the cursor */
