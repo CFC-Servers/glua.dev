@@ -14,6 +14,15 @@ const BRANCH_DESCRIPTIONS: Record<SessionType, string> = {
 
 const STATUS_POLL_INTERVAL = 2_000;
 
+/** Sent to every connecting agent as the server's general usage guide, the per-tool descriptions cover the details */
+const INSTRUCTIONS = [
+  "glua.dev runs Lua on a real Garry's Mod dedicated server, so you can check GLua by running it instead of guessing.",
+  "Workflow: start_session, then run_code as many times as you need, then end_session. If start_session says the server is still booting, poll session_status until it reports ACTIVE.",
+  `Sessions are short: ${AGENT_SESSION_TIMING.duration / 60_000} minutes in total, and they close after ${AGENT_SESSION_TIMING.idleLimit / 60_000} minute without a run_code call. Write your code before you start a session, and end the session as soon as you are done.`,
+  "Code runs in the server realm. State persists between run_code calls in the same session, so a global set in one call can be read in the next.",
+  `run_code returns once the console has been quiet for ${AGENT_SESSION_TIMING.runQuietMs / 1000} seconds. Output from timers, hooks, or anything else that prints later is not in that response: read it with read_console, which also works after the session has closed.`,
+].join("\n");
+
 function text(body: string) {
   return { content: [{ type: "text" as const, text: body }] };
 }
@@ -34,7 +43,7 @@ function parseSessionId(id: string): { branch: SessionType; sessionId: string } 
 }
 
 export function createGluaServer(env: McpEnv, key: KeyContext): McpServer {
-  const server = new McpServer({ name: "glua.dev", version: "1.0.0" });
+  const server = new McpServer({ name: "glua.dev", version: "1.0.0" }, { instructions: INSTRUCTIONS });
 
   const sessionFor = (id: string) => {
     const parsed = parseSessionId(id);
@@ -176,7 +185,8 @@ export function createGluaServer(env: McpEnv, key: KeyContext): McpServer {
     "run_code",
     {
       description:
-        "Run Lua server-side in an active session and get the console output it produced. Use print() to inspect values.",
+        "Run Lua server-side in an active session and get the console output it produced. Use print() to inspect values. " +
+        `It returns once the console has been quiet for ${AGENT_SESSION_TIMING.runQuietMs / 1000}s, so output from timers and hooks that fire later is not in the response: get it with read_console.`,
       inputSchema: {
         session_id: z.string().describe("A session id from start_session"),
         code: z.string().describe("Lua source to execute in the server realm"),
@@ -195,6 +205,31 @@ export function createGluaServer(env: McpEnv, key: KeyContext): McpServer {
       const output = result.output.trim() ? result.output : "(no console output)";
 
       return text(result.timedOut ? `${output}\n\n[output still flowing after 10s, truncated]` : output);
+    },
+  );
+
+  server.registerTool(
+    "read_console",
+    {
+      description:
+        "Read the end of a session's console log: everything the server printed, including output that arrived after a run_code call returned. Works on a closed session too.",
+      inputSchema: {
+        session_id: z.string().describe("A session id from start_session"),
+        tail: z.number().int().min(1).max(1000).default(100).describe("How many lines to return, counted from the end"),
+      },
+    },
+    async ({ session_id, tail }) => {
+      const stub = sessionFor(session_id);
+      if (!stub) return errorText("Unrecognized session id, use the exact id start_session returned.");
+
+      const result = await stub.mcpLogs(key.keyId, tail);
+      if (!result.ok) {
+        return errorText(result.error);
+      }
+
+      const output = result.output.trim() ? result.output : "(the console is empty)";
+
+      return text(result.omitted > 0 ? `[${result.omitted} earlier lines not shown]\n${output}` : output);
     },
   );
 

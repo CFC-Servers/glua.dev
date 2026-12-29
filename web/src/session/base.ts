@@ -212,6 +212,18 @@ export class BaseSession extends Container<Env> {
     }
   }
 
+  /** The console as a whole rather than one run_code slice, readable after the session has closed too */
+  async mcpLogs(keyId: string, tail: number): Promise<McpResult<{ output: string; omitted: number }>> {
+    const denied = this.mcpDenied(keyId);
+    if (denied) return denied;
+
+    const flushed = await readSessionLogs(this.env.LOG_BUCKET, this.sessionId);
+    const lines = this.withBufferedLogs(flushed).split("\n").map(stripAnsi);
+    if (lines.at(-1) === "") lines.pop();
+
+    return { ok: true, output: lines.slice(-tail).join("\n"), omitted: Math.max(0, lines.length - tail) };
+  }
+
   async mcpClose(keyId: string): Promise<McpResult> {
     const denied = this.mcpDenied(keyId);
     if (denied) return denied;
@@ -318,6 +330,15 @@ export class BaseSession extends Container<Env> {
     return new Response("ok");
   }
 
+  /** Appends the lines not yet flushed to R2, must stay synchronous: restoreHistory relies on it for its snapshot boundary */
+  private withBufferedLogs(flushed: string): string {
+    if (this.logBuffer.length === 0) return flushed;
+
+    const separator = flushed.length > 0 && !flushed.endsWith("\n") ? "\n" : "";
+
+    return flushed + separator + this.logBuffer.join("\n");
+  }
+
   private async restoreHistory(ws: WebSocket, sessionId: string) {
     let flushed = "";
     try {
@@ -329,11 +350,7 @@ export class BaseSession extends Container<Env> {
 
     // No await from here until browserSockets.add: the logBuffer snapshot and the subscribe must agree on a single boundary
     // A LOG that arrives before this block lands in the snapshot (replayed, not yet subscribed); one that arrives after is broadcast live (subscribed, not in the snapshot)
-    let history = flushed;
-    if (this.logBuffer.length > 0) {
-      if (history.length > 0 && !history.endsWith("\n")) history += "\n";
-      history += this.logBuffer.join("\n");
-    }
+    const history = this.withBufferedLogs(flushed);
 
     if (this.sessionState === "CLOSED") {
       // Session closed while we were reading: deliver the replay, then close the socket like closeSession would have

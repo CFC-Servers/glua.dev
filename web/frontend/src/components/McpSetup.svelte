@@ -75,6 +75,7 @@
                 <div class="py-2 flex gap-4"><dt class="text-gray-200 font-mono w-36 shrink-0">start_session</dt><dd class="text-gray-400">Boots a server, which takes a minute or two</dd></div>
                 <div class="py-2 flex gap-4"><dt class="text-gray-200 font-mono w-36 shrink-0">session_status</dt><dd class="text-gray-400">Checks whether a booting server is ready</dd></div>
                 <div class="py-2 flex gap-4"><dt class="text-gray-200 font-mono w-36 shrink-0">run_code</dt><dd class="text-gray-400">Runs Lua on the server and returns the console output</dd></div>
+                <div class="py-2 flex gap-4"><dt class="text-gray-200 font-mono w-36 shrink-0">read_console</dt><dd class="text-gray-400">Reads the server's console log, including output from timers and hooks that fired after a run</dd></div>
                 <div class="py-2 flex gap-4"><dt class="text-gray-200 font-mono w-36 shrink-0">end_session</dt><dd class="text-gray-400">Closes the server and frees the slot</dd></div>
             </dl>
         </div>
