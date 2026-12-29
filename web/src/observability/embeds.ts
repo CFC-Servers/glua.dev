@@ -221,6 +221,7 @@ export function buildErrorEmbed(e: ErrorEvent): DiscordEmbed {
   const lines: string[] = [];
   if (e.sessionId) lines.push(code(truncate(e.sessionId, 100)));
   lines.push(`### ✖ ${truncate(e.where, 120)}`, ansi("2;31", msg));
+  if (e.suppressed) lines.push(ansi("2;33", `+${e.suppressed} identical errors suppressed`));
 
   if (stack) {
     lines.push(`\`\`\`ts\n${truncate(stack, LIMIT_STACK)}\n\`\`\``);
@@ -271,6 +272,7 @@ export function buildQueueEnteredEmbed(e: QueueEnteredEvent): DiscordEmbed {
 
 export function buildWarningEmbed(e: WarningEvent): DiscordEmbed {
   const lines: string[] = [`## ⚠️ ${truncate(e.title, 120)}`, truncate(e.description, LIMIT_DESCRIPTION - 200)];
+  if (e.suppressed) lines.push(ansi("2;33", `+${e.suppressed} identical warnings suppressed`));
   const ctxSub = contextSubtext(e.context);
   if (ctxSub) lines.push(ctxSub);
 

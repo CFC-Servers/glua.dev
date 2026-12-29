@@ -1,5 +1,12 @@
 import { Container } from "@cloudflare/containers";
-import type { AgentMessage, ClientMessage, ScriptEntry, ServerMessage, SessionMetadata } from "@glua/shared";
+import type {
+  AgentMessage,
+  ClientMessage,
+  ScriptEntry,
+  ServerMessage,
+  SessionMetadata,
+  SessionType,
+} from "@glua/shared";
 import { AGENT_SESSION_TIMING, MAX_SCRIPT_SIZE, MAX_SCRIPTS_PER_SESSION } from "@glua/shared";
 import {
   AGENT_TOKEN_HEADER,
@@ -35,7 +42,7 @@ const stripAnsi = (line: string) => line.replace(/\u001b\[[0-9;]*m/g, "");
  * Subclasses only override `branch` to select which GMod build to run
  */
 export class BaseSession extends Container<Env> {
-  protected branch = "public";
+  protected branch: SessionType = "public";
 
   private sessionState: SessionState;
   private browserSockets: Set<WebSocket>;
@@ -116,7 +123,14 @@ export class BaseSession extends Container<Env> {
     }
 
     if (url.pathname === "/ws/browser" && this.sessionState === "NEW") {
-      this.beginProvisioning(sessionId, parseContext(request.headers.get(OBS_CONTEXT_HEADER)));
+      if (!(await this.verifyAllocation(sessionId))) {
+        return new Response("Session not found.", { status: 404 });
+      }
+
+      const startedByAnotherTab = this.sessionState !== "NEW";
+      if (!startedByAnotherTab) {
+        this.beginProvisioning(sessionId, parseContext(request.headers.get(OBS_CONTEXT_HEADER)));
+      }
     }
 
     const [client, server] = Object.values(new WebSocketPair());
@@ -130,6 +144,16 @@ export class BaseSession extends Container<Env> {
     }
 
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  private async verifyAllocation(sessionId: string): Promise<boolean> {
+    try {
+      return await managerStub(this.env).verifyAllocation(sessionId, this.branch);
+    } catch (e) {
+      console.error("verifyAllocation RPC failed:", e);
+
+      return false;
+    }
   }
 
   private beginProvisioning(sessionId: string, context: RequestContext | undefined): void {
@@ -165,6 +189,10 @@ export class BaseSession extends Container<Env> {
     }
 
     if (this.sessionState === "NEW") {
+      if (!(await this.verifyAllocation(this.sessionId))) {
+        return { ok: false, error: "Session was not allocated" };
+      }
+
       this.mcpKeyId = keyId;
       this.lastActivity = Date.now();
       await this.ctx.storage.put(MCP_KEY_ID, keyId);

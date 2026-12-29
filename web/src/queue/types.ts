@@ -23,4 +23,6 @@ export interface ActiveSession {
   origin?: SessionOrigin;
   /** The API key that opened the session, set only when origin is mcp */
   keyId?: string;
+  /** Set when the session DO verifies the allocation, right before it provisions */
+  claimedAt?: number;
 }

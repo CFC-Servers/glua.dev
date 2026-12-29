@@ -15,6 +15,9 @@
 
     $: inactive = $sessionState === "closed" || $sessionState === "readonly";
 
+    // hoisted so undo history survives extension reconfigures
+    const editorHistory = history();
+
     const STORAGE_KEY = "glua-editor-content";
     const DEFAULT_CONTENT = `-- Welcome to the GLua Editor!
 
@@ -63,7 +66,7 @@ hello()
                 lang={StreamLanguage.define(lua)}
                 theme={oneDark}
                 extensions={[
-                    history(),
+                    editorHistory,
                     keymap.of([
                         { key: "Mod-Enter", run: () => { runScript(); return true; } },
                         { key: "Ctrl-Enter", run: () => { runScript(); return true; } },
@@ -86,7 +89,7 @@ hello()
                 ]}
             />
         </div>
-        <div id="editor-footer">
+        <div id="editor-footer" class="flex items-center justify-end">
             <button bind:this={runScriptButton} on:click={runScript} id="run-script-button" class="{inactive ? 'session-ended' : ''}" title="{inactive ? 'Session ended' : 'Run Script (⌘/Ctrl+Enter)'}" disabled={inactive}>
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor">
                     <path d="M9.222 5.934a.5.5 0 00-.722.434v7.264a.5.5 0 00.722.434l6-3.632a.5.5 0 000-.868l-6-3.632z" />

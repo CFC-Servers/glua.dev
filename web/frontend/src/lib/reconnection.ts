@@ -80,7 +80,9 @@ export class ReconnectionController {
     if (!sessionId) return null;
     try {
       const res = await fetch(`/api/session-status?session=${sessionId}`);
-      if (!res.ok) return "";
+      // only a confirmed "gone" ends the session; transient errors (5xx, 429) keep the retry loop alive
+      if (res.status === 404 || res.status === 410) return "";
+      if (!res.ok) return null;
       const data = await res.json();
       if (data?.status === "active") return null;
       return data?.metadata?.closeReason ?? "";

@@ -18,6 +18,7 @@ import {
 import type { ActiveSession, QueueEntry, ResolvedTicket, SessionOrigin } from "./types";
 
 const STALE_SESSION_CUTOFF = SESSION_TIMING.hardLimit + 60_000;
+const MAX_TICKETS_PER_IP = 3;
 
 const POOL_MAX: Record<SessionOrigin, number> = { web: CAPACITY.maxTotal, mcp: AGENT_CAPACITY.maxTotal };
 
@@ -50,6 +51,7 @@ export class SessionManager extends DurableObject<Env> {
           createdAt: value.createdAt ?? 0,
           origin: value.origin,
           keyId: value.keyId,
+          claimedAt: value.claimedAt,
         });
       }
 
@@ -186,6 +188,11 @@ export class SessionManager extends DurableObject<Env> {
       return Response.json({ status: "IP_LIMIT", limit: MAX_SESSIONS_PER_IP }, { status: 429 });
     }
 
+    // ticket flooding starves the queue container-free: promoted-but-unclaimed tickets hold capacity
+    if (clientIP !== "unknown" && this.waitingQueue.filter((w) => w.ip === clientIP).length >= MAX_TICKETS_PER_IP) {
+      return Response.json({ error: "Too many queued tickets from this IP." }, { status: 429 });
+    }
+
     if (this.hasCapacity(sessionType, "web")) {
       const sessionId = crypto.randomUUID();
       await this.persistSession(sessionId, sessionType, clientIP);
@@ -264,6 +271,23 @@ export class SessionManager extends DurableObject<Env> {
   async sessionClosed(sessionId: string): Promise<void> {
     await this.removeSession(sessionId);
     await this.drainQueue();
+  }
+
+  /**
+   * Called by a session DO over RPC before its first provision: confirms this id was allocated
+   * here for this branch — a made-up session id can't start a container — and marks the session
+   * claimed so an abandoned promotion frees its capacity slot after the claim window
+   */
+  async verifyAllocation(sessionId: string, type: SessionType): Promise<boolean> {
+    this.pruneStaleSessions();
+    const entry = this.activeSessions.get(sessionId);
+    if (!entry || entry.type !== type) return false;
+    if (!entry.claimedAt) {
+      entry.claimedAt = Date.now();
+      this.activeSessions.set(sessionId, entry);
+      await this.ctx.storage.put(sessionKey(sessionId), entry);
+    }
+    return true;
   }
 
   /**
@@ -366,10 +390,13 @@ export class SessionManager extends DurableObject<Env> {
   }
 
   private pruneStaleSessions(): void {
-    const cutoff = Date.now() - STALE_SESSION_CUTOFF;
+    const now = Date.now();
+    const staleCutoff = now - STALE_SESSION_CUTOFF;
+    // unclaimed allocations (user never connected) free their slot after the ticket claim window
+    const unclaimedCutoff = now - QUEUE_TIMING.resolvedTtl;
     const stale: string[] = [];
     for (const [sessionId, entry] of this.activeSessions) {
-      if (entry.createdAt < cutoff) stale.push(sessionId);
+      if (entry.createdAt < (entry.claimedAt ? staleCutoff : unclaimedCutoff)) stale.push(sessionId);
     }
 
     if (stale.length === 0) return;

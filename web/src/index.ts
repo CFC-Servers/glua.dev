@@ -1,10 +1,14 @@
 export { SessionManager } from "./queue/manager";
 export { GmodDev, GmodPrerelease, GmodPublic, GmodSixtyFour } from "./session/branches";
 
+import { type SessionType, VALID_SESSION_TYPES } from "@glua/shared";
 import { handleAccountRoute, isAccountRoute } from "./accounts/routes";
 import type { Env } from "./env";
 import { verifyTurnstileToken } from "./turnstile";
 import { managerStub, sessionStub, withObsHeader } from "./utils";
+
+const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const LOCAL_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -37,8 +41,17 @@ export default {
     if (url.pathname.startsWith("/ws/")) {
       const sessionId = url.searchParams.get("session");
       const branch = url.searchParams.get("type") || "public";
-      if (!sessionId) {
-        return new Response("Missing 'session' param for WebSocket", { status: 400 });
+      if (!sessionId || !SESSION_ID_RE.test(sessionId)) {
+        return new Response("Invalid 'session' param for WebSocket", { status: 400 });
+      }
+      if (!VALID_SESSION_TYPES.includes(branch as SessionType)) {
+        return new Response("Invalid 'type' param for WebSocket", { status: 400 });
+      }
+
+      // reject foreign-page WS upgrades; the agent sends no Origin and is token-gated
+      const origin = request.headers.get("Origin");
+      if (origin && origin !== url.origin && !LOCAL_ORIGIN_RE.test(origin)) {
+        return new Response("Forbidden", { status: 403 });
       }
 
       return sessionStub(env, branch, sessionId).fetch(forwarded);

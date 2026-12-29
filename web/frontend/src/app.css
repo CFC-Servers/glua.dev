@@ -144,7 +144,6 @@ select {
 #editor-footer {
   padding: 0.5rem;
   background-color: #111827;
-  text-align: right;
 }
 
 #run-script-button {
@@ -175,24 +174,9 @@ select {
   height: 1rem;
 }
 
+/* editor visuals live in lib/editor-theme.ts */
 .cm-editor {
   height: 100%;
-  background-color: #1f2937 !important;
-  color: #d1d5db !important;
-}
-.cm-gutters {
-  background-color: #1f2937 !important;
-  border-right: 1px solid #374151;
-}
-.cm-activeLine {
-  background-color: #374151 !important;
-}
-.cm-content {
-  caret-color: #60a5fa;
-}
-.cm-selectionBackground {
-  background-color: #3b82f6 !important;
-  opacity: 0.5;
 }
 
 /* ANSI Colors */

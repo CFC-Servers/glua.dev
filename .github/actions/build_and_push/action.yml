@@ -30,6 +30,9 @@ inputs:
     description: "Cloudflare Account ID"
     required: false
     default: ""
+  turnstile_sitekey:
+    description: "Public Turnstile sitekey to build into the frontend"
+    required: true
 
 runs:
   using: "composite"
@@ -177,6 +180,7 @@ runs:
       env:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare_token }}
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare_account_id }}
+        VITE_TURNSTILE_SITEKEY: ${{ inputs.turnstile_sitekey }}
       run: |
         cd ${{ inputs.path }}/web
         npm ci

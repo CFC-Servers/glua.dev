@@ -27,8 +27,18 @@ function resolveTurnstileSitekey(mode: string): string {
   return TURNSTILE_TEST_SITEKEY
 }
 
+// backend for /api and /ws: wrangler dev by default, or prod with VITE_DEV_UPSTREAM=https://glua.dev
+// (needed on Ubuntu 20.04 — workerd requires glibc 2.35)
+const upstream = process.env.VITE_DEV_UPSTREAM || "http://localhost:8787"
+
 export default defineConfig(({ mode }) => ({
   plugins: [svelte(), tailwindcss()],
+  server: {
+    proxy: {
+      "/api": { target: upstream, changeOrigin: true },
+      "/ws": { target: upstream, ws: true, changeOrigin: true },
+    },
+  },
   define: {
     __COMMIT_SHA__: JSON.stringify(commitSha),
     __TURNSTILE_SITEKEY__: JSON.stringify(resolveTurnstileSitekey(mode)),

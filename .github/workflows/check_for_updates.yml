@@ -191,6 +191,7 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           cloudflare_token: ${{ secrets.CLOUDFLARE_CONTAINERS_KEY }}
           cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          turnstile_sitekey: ${{ vars.VITE_TURNSTILE_SITEKEY }}
           path: full_repo
 
   update_last_versions:

@@ -45,6 +45,7 @@
         "text-gray-500";
 
     let cleanClose = false;
+    let selfEnded = false;
     let virtualConsole: VirtualConsole;
     let reconnection: ReconnectionController;
     let unsubscribeSessionState: (() => void) | null = null;
@@ -61,7 +62,9 @@
             if (state === "closed" && !cleanClose && socket) {
                 cleanClose = true;
                 commandInput.disabled = true;
-                virtualConsole.addLines(["\u001b[31mSession has been closed by the server.\u001b[0m"]);
+                virtualConsole.addLines([selfEnded
+                    ? "\u001b[90mSession ended.\u001b[0m"
+                    : "\u001b[31mSession has been closed by the server.\u001b[0m"]);
                 appendEndedCard(outputContainer);
                 socket.close();
             }
@@ -154,6 +157,7 @@
 
     function endSession() {
         if (socket?.readyState === WebSocket.OPEN) {
+            selfEnded = true;
             socket.send(JSON.stringify({ type: "CLOSE_SESSION" }));
         }
     }

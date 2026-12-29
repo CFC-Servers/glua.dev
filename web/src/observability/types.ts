@@ -61,10 +61,14 @@ export interface ErrorEvent {
   sessionId?: string;
   branch?: string;
   context?: RequestContext;
+  /** Set by the notify throttle: how many repeats were folded into this post */
+  suppressed?: number;
 }
 
 export interface WarningEvent {
   title: string;
   description: string;
   context?: RequestContext;
+  /** Set by the notify throttle: how many repeats were folded into this post */
+  suppressed?: number;
 }
