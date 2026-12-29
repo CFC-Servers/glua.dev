@@ -18,8 +18,8 @@ export function disabledFeatureRules(settings: LspSettings): ThemeRules {
       backgroundImage: "none",
     };
 
-    rules[".cm-lintPoint, .cm-gutter-lint, .cm-tooltip-lint, .cm-tooltip-hover:has(> .cm-tooltip-lint:only-child)"] = {
-      display: "none",
+    rules[".cm-lintPoint, .cm-gutter-lint, .cm-tooltip-lint, .cm-panel-lint, .cm-tooltip-hover:has(> .cm-tooltip-lint:only-child)"] = {
+      display: "none !important",
     };
   }
 

@@ -32,6 +32,7 @@ export interface LspCompletionItem {
   label: string;
   kind?: number;
   detail?: string;
+  deprecated?: boolean;
   filterText?: string;
   insertText?: string;
   insertTextFormat?: number;
@@ -57,6 +58,7 @@ const SNIPPET_FORMAT = 2;
 
 const identifierBeforeCursor = /\w*$/;
 const identifierPrefix = /^\w*$/;
+const callableLabel = /^([\w.:]+)(\(.*\))$/;
 
 const completionKinds = [
   "text", "method", "function", "constructor", "field", "variable", "class", "interface", "module",
@@ -88,7 +90,7 @@ export function completionTrigger(context: CompletionContext, triggerCharacters:
 export function completionResult<T extends LspCompletionItem>(
   context: CompletionContext,
   response: LspCompletionResponse<T>,
-  info: (item: T) => Completion["info"],
+  attachDocs: (completion: Completion, items: T[]) => void,
 ): CompletionResult | null {
   if (!response) return null;
 
@@ -99,23 +101,49 @@ export function completionResult<T extends LspCompletionItem>(
   const word = context.matchBefore(identifierBeforeCursor);
   const hasDocumentEdits = items.some((item) => item.textEdit || item.additionalTextEdits?.length);
 
+  const options = groupOverloads(items).map((overloads) => {
+    const completion = toCompletion(overloads);
+    attachDocs(completion, overloads);
+
+    return completion;
+  });
+
   return {
     from: word?.from ?? context.pos,
-    options: items.map((item) => toCompletion(item, info(item))),
+    options,
     validFor: isIncomplete || hasDocumentEdits ? undefined : identifierPrefix,
     map: hasDocumentEdits ? () => null : undefined,
   };
 }
 
-function toCompletion(item: LspCompletionItem, info: Completion["info"]): Completion {
-  const label = item.filterText ?? item.label;
+function groupOverloads<T extends LspCompletionItem>(items: T[]): T[][] {
+  const groups = new Map<string | T, T[]>();
+
+  for (const item of items) {
+    const name = callableLabel.exec(item.label)?.[1];
+    const key = name && !item.textEdit ? JSON.stringify([name, item.insertText, item.kind]) : item;
+    const group = groups.get(key);
+
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+
+  return [...groups.values()];
+}
+
+function toCompletion(overloads: LspCompletionItem[]): Completion {
+  const item = overloads.reduce((longest, other) => (other.label.length > longest.label.length ? other : longest));
+  const kind = item.kind ? completionKinds[item.kind - 1] : undefined;
+  const isDeprecated = overloads.every(({ deprecated }) => deprecated);
+
+  const [, name = item.label, parameters] = callableLabel.exec(item.label) ?? [];
+  const label = item.filterText ?? name;
 
   const completion: Completion = {
     label,
-    displayLabel: label === item.label ? undefined : item.label,
-    detail: item.detail,
-    type: item.kind ? completionKinds[item.kind - 1] : undefined,
-    info,
+    displayLabel: label === name ? undefined : name,
+    detail: parameters ?? item.detail,
+    type: isDeprecated ? `${kind} deprecated` : kind,
     apply: (view: EditorView, _completion: Completion, from: number, to: number) => {
       view.dispatch(completionTransaction(view.state, item, completion, from, to));
     },

@@ -14,6 +14,8 @@ export const gluaTheme = EditorView.theme(
       "&": { fontSize: "0.9375rem" },
     },
 
+    ".cm-scroller": { fontFamily: "inherit" },
+
     ".cm-content": { caretColor: "#60a5fa", paddingTop: "10px", paddingBottom: "10vh" },
 
     ".cm-gutters": {

@@ -68,6 +68,44 @@ test("filter text is matched while the server label is displayed", () => {
   assert.equal(option.displayLabel, "for .. in");
 });
 
+test("function labels match on the name and show their parameters as detail", () => {
+  const { option, text } = complete("player.GetBy", { label: "GetByID(connectionID)", insertText: "GetByID" });
+
+  assert.equal(option.label, "GetByID");
+  assert.equal(option.detail, "(connectionID)");
+  assert.equal(text, "player.GetByID");
+});
+
+test("overloads share one row that shows the longest parameter list", () => {
+  const state = EditorState.create({ doc: "surface.Set" });
+  const context = new CompletionContext(state, 11, false);
+  const items = [
+    { label: "SetDrawColor(color)", insertText: "SetDrawColor", kind: 3 },
+    { label: "SetDrawColor(r, g, b, a)", insertText: "SetDrawColor", kind: 3 },
+    { label: "SetFont(name)", insertText: "SetFont", kind: 3 },
+  ];
+
+  const attached: number[] = [];
+  const result = completionResult(context, items, (_completion, overloads) => attached.push(overloads.length));
+
+  assert.deepEqual(result?.options.map(({ label, detail }) => `${label}${detail}`), ["SetDrawColor(r, g, b, a)", "SetFont(name)"]);
+  assert.deepEqual(attached, [2, 1]);
+});
+
+test("a row is deprecated only when every overload is", () => {
+  const state = EditorState.create({ doc: "table.get" });
+  const context = new CompletionContext(state, 9, false);
+  const items = [
+    { label: "getn(tbl)", kind: 3, deprecated: true },
+    { label: "get(tbl)", insertText: "get", kind: 3, deprecated: true },
+    { label: "get(tbl, key)", insertText: "get", kind: 3 },
+  ];
+
+  const result = completionResult(context, items, () => undefined);
+
+  assert.deepEqual(result?.options.map(({ type }) => type), ["function deprecated", "function"]);
+});
+
 test("server text edits are refreshed after a backspace and preserve punctuation", () => {
   const state = EditorState.create({ doc: "print(t.has, 42)" });
   const context = new CompletionContext(state, 11, false);

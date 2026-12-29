@@ -1,78 +1,447 @@
-/* links inside completion/hover tooltips (e.g. View Wiki) */
-.cm-tooltip a {
-  color: #60a5fa;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-.cm-tooltip a:hover {
-  color: #93c5fd;
-}
-
-/* hover docs: keep near the cursor instead of stretching page-wide */
-.cm-tooltip.cm-tooltip-hover {
-  max-width: 480px;
-  max-height: 420px;
-  overflow-y: auto;
-  overflow-wrap: break-word;
-  padding: 0.6rem 0.75rem;
-}
-.cm-tooltip-hover pre {
-  max-width: 100%;
-  overflow-x: auto;
-}
-.cm-tooltip-hover img {
-  max-width: 100%;
-}
-
-/* tooltip chrome + markdown content (marked output is unstyled by default) */
-.cm-tooltip {
-  background: #21252b;
-  border: 1px solid #374151;
-  border-radius: 0.5rem;
-  color: #abb2bf;
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
-}
-.cm-tooltip p {
-  margin: 0.45em 0;
-}
-.cm-tooltip ul {
-  margin: 0.45em 0;
-  padding-left: 1.3em;
-}
-.cm-tooltip pre {
+/* popup surface shared by completions, docs and diagnostics */
+.cm-editor .cm-tooltip {
   background: #111827;
   border: 1px solid #374151;
-  border-radius: 0.375rem;
-  margin: 0.5em 0;
-  padding: 0.5em 0.75em;
-}
-.cm-tooltip hr {
-  border: 0;
-  border-top: 1px solid #374151;
-  margin: 0.5em 0;
-}
-/* realm badges render inline at text size */
-.cm-tooltip img {
-  height: 1.15em;
-  vertical-align: -0.2em;
+  border-radius: 0.5rem;
+  color: #d1d5db;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
 }
 
-/* lint gutter: small quiet markers, centered in the line, clear of the code */
-.cm-gutter-lint {
-  width: 1.1em;
+/* completion list */
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul {
+  width: min(22rem, 90vw);
+  max-width: none;
+  max-height: 16rem;
+  padding: 0.25rem;
+  font-family: inherit;
+  font-size: 0.8125rem;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #4b5563 transparent;
 }
-.cm-gutter-lint .cm-gutterElement {
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  display: flex;
+  align-items: center;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.25rem;
+  line-height: 1.4;
+}
+@media (hover: hover) {
+  .cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li:hover {
+    background: #1f2937;
+  }
+}
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: #3730a3;
+  color: #fff;
+}
+.cm-editor .cm-completionLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cm-editor .cm-completionIcon-deprecated + .cm-completionLabel {
+  text-decoration: line-through;
+}
+.cm-editor .cm-completionMatchedText {
+  color: #a5b4fc;
+  font-weight: 500;
+  text-decoration: none;
+}
+.cm-editor .cm-completionDetail {
+  flex: 1 1000 0;
+  margin-left: 0;
+  overflow: hidden;
+  color: #9ca3af;
+  font-style: normal;
+  text-overflow: ellipsis;
+}
+.cm-editor li[aria-selected] .cm-completionMatchedText {
+  color: #fff;
+}
+.cm-editor li[aria-selected] :is(.cm-completionIcon, .cm-completionDetail) {
+  color: #c7d2fe;
+}
+
+/* completion kinds */
+.cm-editor .cm-completionIcon {
+  flex: none;
+  width: 1em;
+  padding-right: 0.6em;
+  color: #9ca3af;
+  font-size: 0.8125rem;
+  opacity: 1;
+}
+.cm-editor :is(.cm-completionIcon-function, .cm-completionIcon-method) {
+  color: #c084fc;
+}
+.cm-editor :is(.cm-completionIcon-enum, .cm-completionIcon-constant) {
+  color: #fbbf24;
+}
+.cm-editor :is(.cm-completionIcon-enum, .cm-completionIcon-constant)::after {
+  content: "◆";
+}
+.cm-editor :is(.cm-completionIcon-variable, .cm-completionIcon-field, .cm-completionIcon-property) {
+  color: #60a5fa;
+}
+.cm-editor .cm-completionIcon-field::after {
+  content: "□";
+}
+.cm-editor :is(.cm-completionIcon-keyword, .cm-completionIcon-snippet) {
+  color: #f472b6;
+}
+.cm-editor :is(.cm-completionIcon-keyword, .cm-completionIcon-snippet)::after {
+  content: "›";
+}
+
+/* documentation cards */
+.cm-editor .cm-tooltip.cm-completionInfo,
+.cm-editor .cm-tooltip.cm-tooltip-hover {
+  max-height: min(24rem, 60vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #4b5563 transparent;
+}
+.cm-editor .cm-tooltip.cm-completionInfo {
+  max-width: none;
+  padding: 0;
+  white-space: normal;
+}
+.cm-editor .cm-completionInfo:has(> :empty) {
+  display: none;
+}
+.cm-editor .cm-tooltip.cm-tooltip-hover {
+  display: flex;
+  flex-direction: column;
+  max-width: min(28rem, 95vw);
+}
+.cm-editor .documentation {
+  padding: 0.625rem 0.75rem;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  overflow-wrap: break-word;
+}
+.documentation > * + * {
+  margin-top: 0.5rem;
+}
+.documentation header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: -0.625rem -0.75rem 0;
+  padding: 0.5rem 0.75rem 0.375rem;
+  background: #111827;
+  font-size: 0.75rem;
+}
+.documentation header a {
+  margin-left: auto;
+  color: #9ca3af;
+  text-decoration: none;
+}
+.documentation .glua-deprecated {
+  color: #fcd34d;
+  font-weight: 500;
+}
+.documentation a {
+  color: #93c5fd;
+  text-decoration: underline;
+  text-decoration-color: rgb(147 197 253 / 0.35);
+  text-underline-offset: 3px;
+}
+@media (hover: hover) {
+  .documentation a:hover {
+    color: #bfdbfe;
+    text-decoration-color: currentColor;
+  }
+}
+.documentation code {
+  font-family: "Fira Code", ui-monospace, monospace;
+  font-size: 0.75rem;
+}
+.documentation :is(p, li, td, th) code,
+.cm-editor .cm-diagnosticText code {
+  padding: 0.05rem 0.3rem;
+  border-radius: 0.25rem;
+  background: #1f2937;
+  color: #e5e7eb;
+}
+.documentation pre {
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.375rem;
+  background: rgb(0 0 0 / 0.25);
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.documentation .glua-signature {
+  padding: 0;
+  background: none;
+  color: #9ca3af;
+  line-height: 1.6;
+}
+.documentation div.glua-signature {
+  padding-left: 1.25rem;
+  text-indent: -1.25rem;
+}
+.documentation .glua-signature + .glua-signature {
+  margin-top: 0.125rem;
+}
+.documentation .glua-signature code {
+  font-size: 0.8125rem;
+}
+.documentation .glua-signature code > span:not(.glua-name) {
+  display: inline-block;
+  text-indent: 0;
+}
+.documentation .glua-name {
+  color: #f3f4f6;
+  font-weight: 500;
+}
+.documentation .glua-parameter {
+  color: #e5a3a9;
+}
+.documentation .glua-type {
+  color: #e5c07b;
+}
+.documentation ul {
+  padding-left: 1.2rem;
+  list-style: disc;
+}
+.documentation h4 {
+  margin-top: 0.875rem;
+  color: #9ca3af;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.documentation h4 + dl {
+  margin-top: 0.25rem;
+}
+.documentation dl > div {
+  padding-left: 0.75rem;
+  text-indent: -0.75rem;
+}
+.documentation dl > div + div {
+  margin-top: 0.375rem;
+}
+.documentation :is(dt, dd, dd > p:first-child) {
+  display: inline;
+}
+.documentation dt {
+  margin-right: 0.25rem;
+}
+.documentation dd > * + * {
+  margin-top: 0.375rem;
+  text-indent: 0;
+}
+.documentation table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+}
+.documentation :is(th, td) {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid #374151;
+  text-align: start;
+  vertical-align: top;
+}
+.documentation th {
+  background: #1f2937;
+  font-weight: 600;
+}
+
+/* note and warning callouts */
+.documentation .glua-callout {
+  padding: 0.375rem 0.625rem;
+  border-left: 2px solid #60a5fa;
+  border-radius: 0 0.25rem 0.25rem 0;
+  background: rgb(96 165 250 / 0.08);
+}
+.documentation .glua-callout > strong:first-child {
+  display: block;
+  color: #93c5fd;
+  font-size: 0.75rem;
+  letter-spacing: 0.05em;
+}
+.documentation .glua-callout[data-kind="warning"] {
+  border-color: #fbbf24;
+  background: rgb(251 191 36 / 0.08);
+}
+.documentation .glua-callout[data-kind="warning"] > strong:first-child {
+  color: #fcd34d;
+}
+
+/* realm badges match the icons from gmodwiki.com/Realm_Icon_Utility */
+.glua-realm {
+  --client: #dea909;
+  --server: #03a9f4;
+  --menu: #4caf50;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #d1d5db;
+  font-weight: 500;
+}
+.glua-realm::before {
+  content: "";
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 27.3%;
+  background: #6b7280;
+}
+.glua-realm[data-realm="client"]::before {
+  background: var(--client);
+}
+.glua-realm[data-realm="server"]::before {
+  background: var(--server);
+}
+.glua-realm[data-realm="menu"]::before {
+  background: var(--menu);
+}
+.glua-realm[data-realm="shared"]::before {
+  background: linear-gradient(45deg, var(--client) 53%, var(--server) 53%);
+}
+.glua-realm[data-realm="client and menu"]::before {
+  background: linear-gradient(45deg, var(--client) 53%, var(--menu) 53%);
+}
+.glua-realm[data-realm="shared and menu"]::before {
+  background: linear-gradient(45deg, var(--menu) 36%, var(--client) 36% 63%, var(--server) 63%);
+}
+
+/* diagnostics */
+.cm-editor .cm-tooltip-hover > .cm-tooltip-lint {
+  order: -1;
+  border-top: none;
+}
+.cm-editor .cm-tooltip-hover > .cm-tooltip-lint:not(:only-child) {
+  border-bottom: 1px solid #374151;
+}
+.cm-editor .cm-diagnostic {
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.5rem 1.75rem;
+  border-left: none;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  text-indent: -1rem;
+}
+.cm-editor .cm-diagnostic + .cm-diagnostic {
+  padding-top: 0;
+}
+.cm-editor .cm-diagnostic::before {
+  content: "";
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.5rem;
+  background: #9ca3af;
+}
+.cm-editor .cm-diagnostic-error::before {
+  border-radius: 50%;
+  background: #f87171;
+}
+.cm-editor .cm-diagnostic-warning::before {
+  background: #fbbf24;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.cm-editor .cm-diagnosticText code {
+  font-family: "Fira Code", ui-monospace, monospace;
+  font-size: 0.75rem;
+}
+
+/* lint gutter */
+.cm-editor .cm-gutter-lint {
+  width: 1rem;
+}
+.cm-editor .cm-gutter-lint .cm-gutterElement {
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
 }
-.cm-lint-marker {
-  width: 0.65em;
-  height: 0.65em;
-  opacity: 0.75;
+.cm-editor .cm-lint-marker {
+  content: normal;
+  width: 0.5625rem;
+  height: 0.5625rem;
 }
-.cm-gutter-lint .cm-gutterElement:hover .cm-lint-marker {
-  opacity: 1;
+.cm-editor .cm-lint-marker-warning {
+  background: #fbbf24;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.cm-editor .cm-lint-marker-error {
+  border-radius: 50%;
+  background: #f87171;
+}
+
+/* problems panel */
+.cm-editor .cm-panels {
+  background: #111827;
+  color: #d1d5db;
+}
+.cm-editor .cm-panels-bottom {
+  border-top: 1px solid #374151;
+}
+.cm-editor .cm-panel.cm-panel-lint ul {
+  max-height: min(14rem, 35vh);
+  padding: 0.25rem 2.25rem 0.25rem 0.25rem;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #4b5563 transparent;
+}
+.cm-editor .cm-panel-lint .cm-diagnostic {
+  padding: 0.25rem 0.5rem 0.25rem 1.5rem;
+  border-radius: 0.25rem;
+}
+.cm-editor .cm-panel.cm-panel-lint ul [aria-selected] {
+  background: #1f2937;
+}
+.cm-editor .cm-panel.cm-panel-lint ul:focus [aria-selected] {
+  background: #3730a3;
+  color: #fff;
+}
+.cm-editor .cm-panel.cm-panel-lint [name="close"] {
+  top: 0.25rem;
+  right: 0.75rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 0.25rem;
+  color: #9ca3af;
+  font-size: 1.125rem;
+  line-height: 1;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .cm-editor .cm-panel.cm-panel-lint [name="close"]:hover {
+    background: #1f2937;
+    color: #fff;
+  }
+}
+
+/* the line being completed is unfinished, so its errors wait until the popup closes */
+.cm-editor:has(.cm-tooltip-autocomplete) .cm-activeLine .cm-lintRange {
+  background-image: none;
+}
+.cm-editor:has(.cm-tooltip-autocomplete) .cm-activeLine .cm-lintPoint::after,
+.cm-editor:has(.cm-tooltip-autocomplete) .cm-gutter-lint .cm-activeLineGutter > * {
+  visibility: hidden;
+}
+
+/* other uses of the symbol under the cursor */
+.cm-editor :is(.cm-lsp-highlight-text, .cm-lsp-highlight-read, .cm-lsp-highlight-write) {
+  border-radius: 0.125rem;
+  background: rgb(148 163 184 / 0.15);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cm-editor .cm-tooltip.cm-tooltip-hover {
+    animation: glua-tooltip-in 120ms ease-out;
+  }
+}
+@keyframes glua-tooltip-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
 }

@@ -1,13 +1,25 @@
 import type { LanguageServerClient, Transport } from "codemirror-languageserver";
-import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
-import { Prec, type Extension } from "@codemirror/state";
-import { EditorView, hoverTooltip } from "@codemirror/view";
-import { lintGutter } from "@codemirror/lint";
+import {
+  acceptCompletion,
+  autocompletion,
+  closeCompletion,
+  completionKeymap,
+  selectedCompletion,
+  type CompletionContext,
+  type CompletionResult,
+} from "@codemirror/autocomplete";
+import { EditorState, Prec, type Extension } from "@codemirror/state";
+import { EditorView, hoverTooltip, keymap, tooltips } from "@codemirror/view";
+import { linter, lintGutter, setDiagnosticsEffect, type Diagnostic } from "@codemirror/lint";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { get, writable } from "svelte/store";
 import { sessionMetadata, sessionState } from "../stores";
 import { completionResult, completionTrigger, lspPosition } from "./completion";
+import { completionDocs, openDocsReference, scrollDocs, type CompletionDocs } from "./completion-docs";
+import { blankLiterals, readableMessage } from "./diagnostics";
+import { layoutDocumentation, realmBadge, renderInlineCode } from "./documentation";
+import { placeDocsCard } from "./placement";
 import { disabledFeatureRules, type LspSettings } from "./settings";
 import "./lsp.css";
 
@@ -77,11 +89,19 @@ class SocketTransport implements Transport {
   }
 }
 
-// sanitize the tooltips that the LSP package renders
-marked.use({ hooks: { postprocess: (html) => DOMPurify.sanitize(html) } });
+marked.use({
+  // sanitize the tooltips that the LSP package renders
+  hooks: { postprocess: (html) => DOMPurify.sanitize(html) },
+
+  // every image in the definitions is a realm icon
+  renderer: { image: ({ text }) => realmBadge(text) },
+
+  // the definitions indent ordinary prose with tabs
+  tokenizer: { code: () => undefined },
+});
 
 function workspaceRoot(): string {
-  const devRoot = import.meta.env.VITE_LSP_ROOT;
+  const devRoot = import.meta.env.DEV && import.meta.env.VITE_LSP_ROOT;
   if (devRoot) return devRoot;
 
   return get(sessionMetadata)?.lspWorkspacePath ?? DEFAULT_ROOT;
@@ -165,14 +185,47 @@ function connectLanguageServer(ws: WebSocket, rootUri: string): void {
         workspaceFolders: [{ uri: rootUri, name: "workspace" }],
       });
 
+      const docs = completionDocs();
+
       languageServerExtensions = [
         serverPlugin,
         gluaHover(languageServerPlugin),
-        autocompletion({ override: [(context) => requestCompletion(context, languageServerPlugin)] }),
+        Prec.highest(keymap.of([
+          { key: "Enter", run: dismissFinishedCompletion },
+          { key: "Tab", run: acceptCompletion },
+          { key: "Alt-ArrowDown", run: scrollDocs(1) },
+          { key: "Alt-ArrowUp", run: scrollDocs(-1) },
+          { key: "Alt-Enter", run: openDocsReference },
+          ...completionKeymap,
+        ])),
+        autocompletion({
+          defaultKeymap: false,
+          override: [(context) => requestCompletion(context, languageServerPlugin, docs)],
+          positionInfo: (view, list, _option, _info, space) => {
+            const line = view.coordsAtPos(view.state.selection.main.head) ?? list;
+            return { style: placeDocsCard({ list, line, space }) };
+          },
+        }),
+
+        docs.extension,
+
+        // popups leave the footer buttons uncovered
+        tooltips({
+          tooltipSpace: ({ dom }) => ({
+            left: 0,
+            top: 0,
+            right: document.documentElement.clientWidth,
+            bottom: dom.getBoundingClientRect().bottom,
+          }),
+        }),
+
         ...otherFeatures,
 
+        linter(null),
+        readableDiagnostics,
+
         // renders left of the line numbers
-        Prec.high(lintGutter()),
+        Prec.high(lintGutter({ markerFilter: withoutHints })),
       ];
 
       publish();
@@ -184,18 +237,51 @@ function connectLanguageServer(ws: WebSocket, rootUri: string): void {
 }
 
 function gluaHover(serverPlugin: LanguageServerPluginSpec): Extension {
-  return hoverTooltip((view, pos) => {
+  return hoverTooltip(async (view, pos) => {
     if (!get(lspSettings).hover) return null;
 
     const plugin = view.plugin(serverPlugin);
+    const tooltip = await plugin?.requestHoverTooltip(view, lspPosition(view.state.doc, pos));
+    if (!tooltip) return null;
 
-    return plugin?.requestHoverTooltip(view, lspPosition(view.state.doc, pos)) ?? null;
+    layoutDocumentation(tooltip.create(view).dom);
+
+    return tooltip;
   });
 }
+
+function dismissFinishedCompletion(view: EditorView): boolean {
+  const { head } = view.state.selection.main;
+  const lineStart = view.state.doc.lineAt(head).from;
+  const typedWord = /\w*$/.exec(view.state.sliceDoc(lineStart, head))?.[0];
+
+  if (selectedCompletion(view.state)?.label === typedWord) closeCompletion(view);
+
+  return false;
+}
+
+function withoutHints(diagnostics: readonly Diagnostic[]): Diagnostic[] {
+  return diagnostics.filter(({ severity }) => severity === "error" || severity === "warning");
+}
+
+const readableDiagnostics = EditorState.transactionFilter.of((transaction) => {
+  const diagnostics = transaction.effects.flatMap((effect) => (effect.is(setDiagnosticsEffect) ? effect.value : []));
+  if (diagnostics.length === 0) return transaction;
+
+  const code = blankLiterals(transaction.startState.doc.toString());
+
+  const readable = diagnostics.map((diagnostic) => {
+    const message = readableMessage(diagnostic, code);
+    return { ...diagnostic, message, renderMessage: () => renderInlineCode(message) };
+  });
+
+  return [transaction, { effects: setDiagnosticsEffect.of(readable) }];
+});
 
 async function requestCompletion(
   context: CompletionContext,
   serverPlugin: LanguageServerPluginSpec,
+  docs: CompletionDocs,
 ): Promise<CompletionResult | null> {
   const plugin = context.view?.plugin(serverPlugin);
   const provider = plugin?.client.capabilities?.completionProvider;
@@ -210,19 +296,29 @@ async function requestCompletion(
     context: trigger,
   });
 
-  return completionResult(context, response, (item) => () => completionDocs(plugin.client, item));
+  return completionResult(context, response, (completion, overloads) => {
+    if (!get(lspSettings).completionDocs) return;
+    docs.attach(completion, () => fetchDocumentation(plugin.client, overloads));
+  });
 }
 
-async function completionDocs(client: LanguageServerClient, item: LspCompletionItem): Promise<Node | null> {
-  if (!item.documentation && client.capabilities.completionProvider?.resolveProvider) {
-    const resolved = await client.completionItemResolve(item);
-    item.documentation = resolved.documentation;
-  }
+async function fetchDocumentation(client: LanguageServerClient, overloads: LspCompletionItem[]): Promise<Node | null> {
+  const documentation = await Promise.all(overloads.map((item) => resolveDocumentation(client, item)));
+  const fromWiki = documentation.find((entry) => JSON.stringify(entry)?.includes("[View wiki]"));
+  const isDeprecated = overloads.every(({ deprecated }) => deprecated);
 
-  return renderDocumentation(item.documentation);
+  return renderDocumentation(fromWiki ?? documentation.find(Boolean), isDeprecated);
 }
 
-async function renderDocumentation(documentation: LspDocumentation): Promise<Node | null> {
+async function resolveDocumentation(client: LanguageServerClient, item: LspCompletionItem): Promise<LspDocumentation> {
+  if (item.documentation || !client.capabilities.completionProvider?.resolveProvider) return item.documentation;
+
+  const resolved = await client.completionItemResolve(item);
+
+  return resolved.documentation;
+}
+
+async function renderDocumentation(documentation: LspDocumentation, deprecated: boolean): Promise<Node | null> {
   if (!documentation) return null;
 
   const dom = document.createElement("div");
@@ -232,6 +328,7 @@ async function renderDocumentation(documentation: LspDocumentation): Promise<Nod
     dom.textContent = documentation;
   } else if (documentation.kind === "markdown") {
     dom.innerHTML = await marked.parse(documentation.value);
+    layoutDocumentation(dom, { deprecated });
   } else {
     dom.textContent = documentation.value;
   }

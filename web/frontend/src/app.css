@@ -115,7 +115,8 @@ select {
 @media (max-width: 767px) {
   #editor-toggle-button {
     top: auto;
-    bottom: 1rem;
+    right: 0.5rem;
+    bottom: 0.5rem;
     transform: none;
   }
 }
@@ -144,6 +145,12 @@ select {
 #editor-footer {
   padding: 0.5rem;
   background-color: #111827;
+}
+@media (max-width: 767px) {
+  /* room for the editor toggle beside the run button */
+  #editor-footer {
+    padding-right: 3.25rem;
+  }
 }
 
 #run-script-button {
@@ -175,6 +182,7 @@ select {
 }
 
 /* editor visuals live in lib/editor-theme.ts */
+.codemirror-wrapper,
 .cm-editor {
   height: 100%;
 }

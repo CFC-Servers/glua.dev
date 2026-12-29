@@ -28,7 +28,7 @@
 
     {#if open}
         <div class="absolute bottom-full left-0 mb-2 w-60 rounded-lg border border-gray-700 bg-gray-800 p-3 shadow-xl">
-            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Editor features</p>
+            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">Editor features</p>
             <label class="flex cursor-pointer items-center justify-between py-1.5 text-sm text-gray-300">
                 <span>Hover documentation</span>
                 <input type="checkbox" bind:checked={$lspSettings.hover} class="accent-indigo-500" />
@@ -37,6 +37,7 @@
                 <span>Completion docs panel</span>
                 <input type="checkbox" bind:checked={$lspSettings.completionDocs} class="accent-indigo-500" />
             </label>
+            <p class="pb-1.5 text-xs text-gray-400">Alt with ↑ or ↓ scrolls the docs. Alt+Enter opens the wiki page.</p>
             <label class="flex cursor-pointer items-center justify-between py-1.5 text-sm text-gray-300">
                 <span>Error highlighting</span>
                 <input type="checkbox" bind:checked={$lspSettings.diagnostics} class="accent-indigo-500" />

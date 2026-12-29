@@ -33,5 +33,10 @@
 		"@modelcontextprotocol/server": "^2.4.0",
 		"agents": "^0.37.1",
 		"zod": "^4.6.7"
+	},
+	"allowScripts": {
+		"core-js-pure": false,
+		"esbuild": false,
+		"workerd": false
 	}
 }
