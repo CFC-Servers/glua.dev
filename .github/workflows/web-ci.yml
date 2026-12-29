@@ -51,3 +51,6 @@ jobs:
 
       - name: Build worker (dry-run)
         run: npx wrangler deploy --dry-run
+
+      - name: Build MCP worker (dry-run)
+        run: npm run deploy:mcp -- --dry-run

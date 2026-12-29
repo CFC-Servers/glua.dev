@@ -1,6 +1,7 @@
 export const SESSION_PREFIX = "session:";
 export const QUEUE_PREFIX = "queue:";
 export const RESOLVED_PREFIX = "resolved:";
+export const BUILDS_KEY = "builds";
 
 export const sessionKey = (sessionId: string) => `${SESSION_PREFIX}${sessionId}`;
 export const queueKey = (ticketId: string) => `${QUEUE_PREFIX}${ticketId}`;

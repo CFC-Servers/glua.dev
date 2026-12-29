@@ -32,6 +32,8 @@ export type AgentMessage =
   | { type: "LOG"; payload: string | string[] }
   | { type: "HEALTH"; payload: HealthPayload }
   | { type: "METADATA"; payload: AgentMetadataPayload }
+  // GMod finished booting and is running Lua
+  | { type: "READY" }
   | { type: "AGENT_SHUTDOWN" };
 
 export type CloseReason =
@@ -88,4 +90,6 @@ export interface AgentMetadataPayload {
   gameVersion: string;
   containerTag: string;
   lspWorkspacePath?: string;
+  /** Missing on images built before the READY message existed */
+  sendsReady?: boolean;
 }

@@ -36,3 +36,7 @@ await new Promise((r) => setTimeout(r, GRACE_SECONDS * 1000));
 
 console.log(`[deploy-prod] running wrangler deploy`);
 await run("npx", ["wrangler", "deploy"]);
+
+// The MCP worker calls RPC methods on the main one, so it deploys second
+console.log(`[deploy-prod] deploying the MCP worker`);
+await run("npm", ["run", "deploy:mcp"]);

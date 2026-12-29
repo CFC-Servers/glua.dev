@@ -1,6 +1,9 @@
 export const VALID_SESSION_TYPES = ["public", "sixty-four", "prerelease", "dev"] as const;
 export type SessionType = (typeof VALID_SESSION_TYPES)[number];
 
+/** The page for a session: live console while it runs, saved logs and scripts afterwards */
+export const sessionUrl = (sessionId: string) => `https://glua.dev/?session=${sessionId}`;
+
 /** Header the frontend uses to pass the Turnstile token to /api/request-session */
 export const TURNSTILE_TOKEN_HEADER = "X-Turnstile-Token";
 

@@ -26,11 +26,14 @@ import {
 } from "../observability";
 import type { SessionOrigin } from "../queue/types";
 import { managerStub, readSessionLogs } from "../utils";
-import { CLOSED_FLAG, MCP_KEY_ID } from "./storage-keys";
-import type { McpResult, SessionState } from "./types";
+import { BOOT_LINE_COUNT, CLOSED_FLAG, MCP_KEY_ID } from "./storage-keys";
+import type { McpResult, McpStatus, RunOutcome, SessionState } from "./types";
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the escape byte is the thing being stripped
 const stripAnsi = (line: string) => line.replace(/\u001b\[[0-9;]*m/g, "");
+/** Printed by docker/harness.lua right before it runs a script */
+const SCRIPT_START_MARKER = "[GLuaDev] INFO: Executing: ";
+const MAX_SCRIPT_NAME_LENGTH = 64;
 const LSP_MAX_MESSAGE_BYTES = 1 << 20;
 const lspEncoder = new TextEncoder();
 
@@ -70,6 +73,9 @@ export class BaseSession extends Container<Env> {
   // Set when the session was opened through the MCP worker, which selects the agent profile below
   private mcpKeyId?: string;
   private lastActivity = 0;
+  private serverReady = false;
+  // How many log lines came before the server was ready, unset if it never got there
+  private bootLineCount?: number;
   // Live run_code calls park an array here, LOG lines are appended to each until the call removes it
   private activeCaptures = new Set<string[]>();
 
@@ -95,10 +101,11 @@ export class BaseSession extends Container<Env> {
     this.sessionMetadata = null;
 
     ctx.blockConcurrencyWhile(async () => {
-      const stored = await ctx.storage.get<boolean | string>([CLOSED_FLAG, MCP_KEY_ID]);
+      const stored = await ctx.storage.get<boolean | string | number>([CLOSED_FLAG, MCP_KEY_ID, BOOT_LINE_COUNT]);
       if (stored.get(CLOSED_FLAG)) this.sessionState = "CLOSED";
 
       this.mcpKeyId = stored.get(MCP_KEY_ID) as string | undefined;
+      this.bootLineCount = stored.get(BOOT_LINE_COUNT) as number | undefined;
       this.lastActivity = Date.now();
     });
   }
@@ -227,11 +234,23 @@ export class BaseSession extends Container<Env> {
     return { ok: true, state: this.sessionState };
   }
 
-  async mcpStatus(keyId: string): Promise<McpResult<{ state: SessionState; endTime: number | null }>> {
-    return this.mcpDenied(keyId) ?? { ok: true, state: this.sessionState, endTime: this.sessionEndTime ?? null };
+  async mcpStatus(keyId: string): Promise<McpResult<McpStatus>> {
+    return (
+      this.mcpDenied(keyId) ?? {
+        ok: true,
+        state: this.sessionState,
+        ready: this.serverReady,
+        endTime: this.sessionEndTime ?? null,
+        gameVersion: this.sessionMetadata?.gameVersion ?? null,
+      }
+    );
   }
 
-  async mcpRun(keyId: string, code: string, name?: string): Promise<McpResult<{ output: string; timedOut: boolean }>> {
+  async mcpRun(
+    keyId: string,
+    code: string,
+    name?: string,
+  ): Promise<McpResult<{ output: string; outcome: RunOutcome }>> {
     const denied = this.mcpDenied(keyId);
     if (denied) return denied;
 
@@ -239,8 +258,15 @@ export class BaseSession extends Container<Env> {
       return { ok: false, error: "Missing code" };
     }
 
-    if (this.sessionState !== "ACTIVE" || this.containerSocket?.readyState !== WebSocket.OPEN) {
-      return { ok: false, error: `Session is not ready (state: ${this.sessionState})` };
+    if (this.sessionState === "CLOSED") {
+      return {
+        ok: false,
+        error: "This session has closed. read_console still has its log, start a new one to run code",
+      };
+    }
+
+    if (!this.serverReady || this.containerSocket?.readyState !== WebSocket.OPEN) {
+      return { ok: false, error: "The server is still booting, poll session_status until it reports ACTIVE" };
     }
 
     const recorded = this.recordScript(name, code);
@@ -255,24 +281,39 @@ export class BaseSession extends Container<Env> {
 
     try {
       this.containerSocket.send(JSON.stringify({ type: "SCRIPT", payload: { name: recorded.name, content: code } }));
-      const timedOut = await this.collectUntilQuiet(captured);
+      const outcome = await this.collectUntilQuiet(captured);
 
-      return { ok: true, output: captured.map(stripAnsi).join("\n"), timedOut };
+      const lines = captured.map(stripAnsi);
+      const startLine = lines.findIndex((line) => line.includes(SCRIPT_START_MARKER));
+
+      return { ok: true, output: lines.slice(startLine + 1).join("\n"), outcome };
     } finally {
       this.activeCaptures.delete(captured);
     }
   }
 
   /** The console as a whole rather than one run_code slice, readable after the session has closed too */
-  async mcpLogs(keyId: string, tail: number): Promise<McpResult<{ output: string; omitted: number }>> {
+  async mcpLogs(
+    keyId: string,
+    tail: number,
+    includeBoot: boolean,
+  ): Promise<McpResult<{ output: string; omitted: number; bootLinesHidden: number }>> {
     const denied = this.mcpDenied(keyId);
     if (denied) return denied;
 
     const flushed = await readSessionLogs(this.env.LOG_BUCKET, this.sessionId);
-    const lines = this.withBufferedLogs(flushed).split("\n").map(stripAnsi);
-    if (lines.at(-1) === "") lines.pop();
+    const allLines = this.withBufferedLogs(flushed).split("\n").map(stripAnsi);
+    if (allLines.at(-1) === "") allLines.pop();
 
-    return { ok: true, output: lines.slice(-tail).join("\n"), omitted: Math.max(0, lines.length - tail) };
+    const bootLinesHidden = includeBoot ? 0 : (this.bootLineCount ?? 0);
+    const lines = allLines.slice(bootLinesHidden);
+
+    return {
+      ok: true,
+      output: lines.slice(-tail).join("\n"),
+      omitted: Math.max(0, lines.length - tail),
+      bootLinesHidden,
+    };
   }
 
   async mcpClose(keyId: string): Promise<McpResult> {
@@ -292,9 +333,10 @@ export class BaseSession extends Container<Env> {
     return null;
   }
 
-  /** Resolves once the console has stayed quiet for runQuietMs, true means runMaxMs elapsed with output still flowing */
-  private async collectUntilQuiet(captured: string[]): Promise<boolean> {
+  /** Waits for the script to start and then for the console to stay quiet for runQuietMs, giving up after runMaxMs */
+  private async collectUntilQuiet(captured: string[]): Promise<RunOutcome> {
     const startedAt = Date.now();
+    let started = false;
     let lastCount = 0;
     let lastChangeAt = startedAt;
 
@@ -302,16 +344,35 @@ export class BaseSession extends Container<Env> {
       await scheduler.wait(200);
 
       const now = Date.now();
+      started ||= captured.some((line) => stripAnsi(line).includes(SCRIPT_START_MARKER));
+
       if (captured.length !== lastCount) {
         lastCount = captured.length;
         lastChangeAt = now;
       }
 
-      if (now - lastChangeAt >= AGENT_SESSION_TIMING.runQuietMs) return false;
-      if (now - startedAt >= AGENT_SESSION_TIMING.runMaxMs) return true;
+      if (started && now - lastChangeAt >= AGENT_SESSION_TIMING.runQuietMs) return "done";
+      if (now - startedAt >= AGENT_SESSION_TIMING.runMaxMs) return started ? "still_printing" : "not_started";
     }
 
-    return false;
+    return "session_closed";
+  }
+
+  private markServerReady(): void {
+    if (this.serverReady || this.sessionState !== "ACTIVE") return;
+
+    this.serverReady = true;
+    this.bootLineCount = this.logLineCount;
+    this.ctx.storage
+      .put(BOOT_LINE_COUNT, this.bootLineCount)
+      .catch((e) => console.error("Failed to store the boot line count:", e));
+
+    if (this.origin !== "mcp") return;
+
+    // Agent sessions are too short to spend on boot time, the pending expiry check re-arms itself for the new deadline
+    this.lastActivity = Date.now();
+    this.sessionEndTime = Date.now() + this.profile.duration;
+    this.broadcast({ type: "SESSION_TIMER", payload: this.timerPayload() });
   }
 
   // ── Agent (container) connection ──
@@ -342,8 +403,6 @@ export class BaseSession extends Container<Env> {
     this.sessionState = "ACTIVE";
 
     this.sessionDuration = this.profile.duration;
-    // The idle clock starts at activation, provisioning time must not count against idleLimit
-    this.lastActivity = Date.now();
     this.sessionEndTime = Date.now() + this.sessionDuration;
     this.broadcast({ type: "SESSION_TIMER", payload: this.timerPayload() });
     this.systemLog("\u001b[32mAgent connected. Session is live.\u001b[0m");
@@ -643,9 +702,15 @@ export class BaseSession extends Container<Env> {
             };
 
             this.broadcast({ type: "CONTEXT_UPDATE", payload: this.sessionMetadata });
+            this.notifyAsync(this.reportBuild(p.gameVersion));
           }
+
+          if (!p.sendsReady) this.markServerReady();
           break;
         }
+        case "READY":
+          this.markServerReady();
+          break;
         case "AGENT_SHUTDOWN":
           this.broadcast({ type: "LOGS", payload: ["\u001b[31mAgent is shutting down...\u001b[0m"] });
           void this.closeSession("agent_shutdown");
@@ -682,6 +747,8 @@ export class BaseSession extends Container<Env> {
           this.broadcast({ type: "LOGS", payload: [`\u001b[31m${recorded.error}.\u001b[0m`] });
           return;
         }
+
+        message.payload.name = recorded.name;
       }
 
       this.containerSocket.send(JSON.stringify(message));
@@ -704,8 +771,11 @@ export class BaseSession extends Container<Env> {
     }
 
     this.scriptCount++;
-    const cleanName = (name || "script").replace(/[^a-zA-Z0-9_-]/g, "_");
-    const resolvedName = `${cleanName}_${this.scriptCount}.lua`;
+    const cleanName = (name ?? "")
+      .replace(/\.lua$/i, "")
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .slice(0, MAX_SCRIPT_NAME_LENGTH);
+    const resolvedName = `${cleanName || "script"}_${this.scriptCount}.lua`;
     this.scriptBuffer[resolvedName] = { content, logLine: this.logLineCount };
     this.broadcast({
       type: "SCRIPT_EXECUTED",
@@ -857,7 +927,7 @@ export class BaseSession extends Container<Env> {
     if (this.sessionState !== "ACTIVE") return;
 
     const idleLimit = this.profile.idleLimit;
-    if (idleLimit !== null && Date.now() - this.lastActivity > idleLimit) {
+    if (idleLimit !== null && this.serverReady && Date.now() - this.lastActivity > idleLimit) {
       await this.closeSession("idle_timeout");
       return;
     }
@@ -989,6 +1059,14 @@ export class BaseSession extends Container<Env> {
     } catch (e) {
       console.error("[obs] fetchCapacitySnapshot failed:", e);
       return undefined;
+    }
+  }
+
+  private async reportBuild(build: string): Promise<void> {
+    try {
+      await managerStub(this.env).recordBuild(this.branch, build);
+    } catch (e) {
+      console.error("Failed to report the branch build:", e);
     }
   }
 

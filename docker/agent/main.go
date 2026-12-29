@@ -66,6 +66,8 @@ var (
 	heartbeatPath = "/home/steam/gmodserver/garrysmod/data/gluadev/heartbeat.txt"
 	scriptCount   = 0
 
+	agentStartedAt = time.Now().Unix()
+
 	gameBranch   string
 	gameVersion  string
 	containerTag string
@@ -154,6 +156,9 @@ func getGameVersionString() string {
 }
 
 var nonAlphanum = regexp.MustCompile("[^a-zA-Z0-9]+")
+
+// The numbered names the worker assigns, kept as-is so console errors match the session's script list
+var workerScriptName = regexp.MustCompile(`^[a-zA-Z0-9_-]+_[0-9]+\.lua$`)
 
 func cleanFileName(fileName string) string {
 	sanitized := nonAlphanum.ReplaceAllString(fileName, "")
@@ -286,8 +291,18 @@ func monitorGameProcess(ctx context.Context, pid int, writeChan chan<- WebSocket
 	}
 }
 
-func waitForFile(ctx context.Context, path string, timeout time.Duration) bool {
-	ticker := time.NewTicker(1 * time.Second)
+func readHeartbeat() (int64, error) {
+	data, err := os.ReadFile(heartbeatPath)
+	if err != nil {
+		return 0, err
+	}
+
+	return strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
+}
+
+// The image ships with a heartbeat file left over from the slim probe, so only a timestamp from this boot counts
+func waitForFirstHeartbeat(ctx context.Context, timeout time.Duration) bool {
+	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 
 	deadline := time.After(timeout)
@@ -298,7 +313,7 @@ func waitForFile(ctx context.Context, path string, timeout time.Duration) bool {
 		case <-deadline:
 			return false
 		case <-ticker.C:
-			if _, err := os.Stat(path); err == nil {
+			if ts, err := readHeartbeat(); err == nil && ts >= agentStartedAt {
 				return true
 			}
 		}
@@ -306,16 +321,22 @@ func waitForFile(ctx context.Context, path string, timeout time.Duration) bool {
 }
 
 func monitorHeartbeat(ctx context.Context, pid int, writeChan chan<- WebSocketMessageOut, cancel context.CancelFunc) {
-	if !waitForFile(ctx, heartbeatPath, initialHeartbeatWait) {
+	if !waitForFirstHeartbeat(ctx, initialHeartbeatWait) {
 		if ctx.Err() != nil {
 			return // shutting down, not a stale server
 		}
-		log.Printf("Heartbeat file never appeared within %s, server is unresponsive.", initialHeartbeatWait)
+		log.Printf("No heartbeat within %s, server is unresponsive.", initialHeartbeatWait)
 		killStaleServer(pid, int64(initialHeartbeatWait.Seconds()), writeChan, cancel)
 		return
 	}
 
-	log.Println("Heartbeat file found, monitoring started.")
+	log.Println("First heartbeat received, monitoring started.")
+
+	select {
+	case writeChan <- WebSocketMessageOut{Type: "READY"}:
+	case <-ctx.Done():
+		return
+	}
 
 	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
@@ -327,12 +348,8 @@ func monitorHeartbeat(ctx context.Context, pid int, writeChan chan<- WebSocketMe
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if data, err := os.ReadFile(heartbeatPath); err == nil {
-				if ts, err := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64); err == nil {
-					if time.Now().Unix()-ts <= 15 {
-						lastGoodHeartbeat = time.Now()
-					}
-				}
+			if ts, err := readHeartbeat(); err == nil && time.Now().Unix()-ts <= 15 {
+				lastGoodHeartbeat = time.Now()
 			}
 
 			if time.Since(lastGoodHeartbeat) >= 15*time.Second {
@@ -355,10 +372,11 @@ func killStaleServer(pid int, age int64, writeChan chan<- WebSocketMessageOut, c
 }
 
 func sendMetadata(writeChan chan<- WebSocketMessageOut) {
-	payload := map[string]string{
+	payload := map[string]interface{}{
 		"branch":       gameBranch,
 		"gameVersion":  gameVersion,
 		"containerTag": containerTag,
+		"sendsReady":   true,
 	}
 	if os.Getenv("LSP_BIN") != "" {
 		payload["lspWorkspacePath"] = lspWorkspace
@@ -536,10 +554,12 @@ func listenForCommands(ctx context.Context, c *websocket.Conn) {
 				}
 
 				scriptCount++
-				cleanName := cleanFileName(script.Name)
-				nameWithCount := fmt.Sprintf("%s_%d.lua", cleanName, scriptCount)
+				fileName := script.Name
+				if !workerScriptName.MatchString(fileName) {
+					fileName = fmt.Sprintf("%s_%d.lua", cleanFileName(fileName), scriptCount)
+				}
 
-				scriptPath := filepath.Join(scriptDir, nameWithCount)
+				scriptPath := filepath.Join(scriptDir, fileName)
 				contents := []byte(script.Content)
 
 				log.Printf("Saving Script to : %s", scriptPath)

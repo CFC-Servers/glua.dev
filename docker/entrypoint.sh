@@ -15,7 +15,8 @@ pidfile="gmod.pid"
 # Dirs
 mkdir -p "$server/data/gluadev"
 mkdir -p "$server/lua/gluadev"
-touch "$server/console.log"
+# the slim probe's boot log is baked into the image
+: > "$server/console.log"
 
 # Screen setup
 mkdir -p "$home/.screen"

@@ -6,6 +6,7 @@ import type { Env } from "../env";
 import { type CapacitySnapshot, notify, OBS_CONTEXT_HEADER, parseContext } from "../observability";
 import { hashIP, readSessionLogs, sessionStub } from "../utils";
 import {
+  BUILDS_KEY,
   QUEUE_PREFIX,
   queueKey,
   RESOLVED_PREFIX,
@@ -15,7 +16,7 @@ import {
   stripResolvedPrefix,
   stripSessionPrefix,
 } from "./storage-keys";
-import type { ActiveSession, QueueEntry, ResolvedTicket, SessionOrigin } from "./types";
+import type { ActiveSession, BranchBuilds, QueueEntry, ResolvedTicket, SessionOrigin } from "./types";
 
 const STALE_SESSION_CUTOFF = SESSION_TIMING.hardLimit + 60_000;
 const MAX_TICKETS_PER_IP = 3;
@@ -229,19 +230,41 @@ export class SessionManager extends DurableObject<Env> {
     type: SessionType,
     keyId: string,
     maxConcurrent: number,
-  ): Promise<{ status: "READY"; sessionId: string } | { status: "KEY_CONCURRENT_LIMIT" } | { status: "AT_CAPACITY" }> {
-    if (!this.hasCapacity(type, "mcp")) {
-      return { status: "AT_CAPACITY" };
+  ): Promise<
+    | { status: "READY"; sessionId: string }
+    | { status: "KEY_CONCURRENT_LIMIT"; open: { type: SessionType; sessionId: string }[] }
+    | { status: "AT_CAPACITY" }
+  > {
+    this.pruneStaleSessions();
+
+    const open = Array.from(this.activeSessions)
+      .filter(([, entry]) => entry.keyId === keyId)
+      .map(([sessionId, entry]) => ({ type: entry.type, sessionId }));
+
+    if (open.length >= maxConcurrent) {
+      return { status: "KEY_CONCURRENT_LIMIT", open };
     }
 
-    if (this.countWhere((e) => e.keyId === keyId) >= maxConcurrent) {
-      return { status: "KEY_CONCURRENT_LIMIT" };
+    if (!this.hasCapacity(type, "mcp")) {
+      return { status: "AT_CAPACITY" };
     }
 
     const sessionId = crypto.randomUUID();
     await this.persistSession(sessionId, type, "mcp", { origin: "mcp", keyId });
 
     return { status: "READY", sessionId };
+  }
+
+  /** Called by a session DO over RPC when its container reports which build it runs */
+  async recordBuild(type: SessionType, build: string): Promise<void> {
+    const builds = await this.branchBuilds();
+    if (builds[type] === build) return;
+
+    await this.ctx.storage.put(BUILDS_KEY, { ...builds, [type]: build });
+  }
+
+  async branchBuilds(): Promise<BranchBuilds> {
+    return (await this.ctx.storage.get<BranchBuilds>(BUILDS_KEY)) ?? {};
   }
 
   private handleQueueStatus(url: URL): Response {

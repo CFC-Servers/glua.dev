@@ -1,0 +1,31 @@
+# glua.dev
+
+> Runs GLua (Garry's Mod Lua) on a real Garry's Mod dedicated server. People use it from the browser, coding agents use it over MCP.
+
+## Using it as an agent
+
+The MCP server is at https://mcp.glua.dev/mcp (streamable HTTP). Every request needs an API key:
+
+    Authorization: Bearer glua_YOUR_KEY
+
+There is no way to run code without a key. If the glua.dev tools are not available to you, ask the user to create a key at https://glua.dev/account and add the server. In Claude Code:
+
+    claude mcp add --transport http glua https://mcp.glua.dev/mcp --header "Authorization: Bearer glua_YOUR_KEY"
+
+Tools: list_branches, start_session, session_status, run_code, read_console, end_session. The server sends its current limits when you connect.
+
+Branches: public, sixty-four (x86-64), prerelease, dev.
+
+## Session links
+
+Every session has a page with its console output and the scripts it ran:
+
+    https://glua.dev/?session=<uuid>
+
+The link works while the session is running and after it ends. MCP session ids look like `public:<uuid>`, the link only needs the part after the colon.
+
+## More
+
+- [MCP setup and limits](https://glua.dev/mcp)
+- [Garry's Mod Lua API docs](https://gmodwiki.com)
+- [GLuaTest](https://github.com/CFC-Servers/GLuaTest): runs a project's tests on a local GMod server, a better fit for testing a whole addon

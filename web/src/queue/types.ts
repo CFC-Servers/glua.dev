@@ -15,6 +15,9 @@ export interface ResolvedTicket {
 
 export type SessionOrigin = "web" | "mcp";
 
+/** Steam build id each branch reported the last time it booted */
+export type BranchBuilds = Partial<Record<SessionType, string>>;
+
 export interface ActiveSession {
   type: SessionType;
   ip: string;
