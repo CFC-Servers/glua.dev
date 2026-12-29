@@ -3,8 +3,8 @@
 // Usage: npm run deploy-prod
 
 import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const GRACE_SECONDS = 15;

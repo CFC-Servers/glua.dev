@@ -4,7 +4,7 @@
 
 const message = process.argv.slice(2).join(" ");
 if (!message) {
-  console.error("Usage: npm run prod-alert -- \"message to broadcast\"");
+  console.error('Usage: npm run prod-alert -- "message to broadcast"');
   process.exit(1);
 }
 
@@ -18,7 +18,7 @@ if (!token) {
 const res = await fetch(`${base}/api/broadcast`, {
   method: "POST",
   headers: {
-    "Authorization": `Bearer ${token}`,
+    Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
   },
   body: JSON.stringify({ message }),

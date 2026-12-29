@@ -2,20 +2,20 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"regexp"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
-	"encoding/json"
 
 	"github.com/gorilla/websocket"
 	"github.com/hpcloud/tail"
@@ -24,7 +24,7 @@ import (
 )
 
 type WebSocketMessageIn struct {
-	Type    string      `json:"type"`
+	Type    string          `json:"type"`
 	Payload json.RawMessage `json:"payload,omitempty"`
 }
 
@@ -34,8 +34,8 @@ type WebSocketMessageOut struct {
 }
 
 type ScriptPayload struct {
-    Name   string `json:"name"`
-    Content string `json:"content"`
+	Name    string `json:"name"`
+	Content string `json:"content"`
 }
 
 // HealthStats defines the structure for our health updates.
@@ -57,14 +57,14 @@ func colored(color, msg string) string {
 }
 
 var (
-	workerURL   = os.Getenv("WORKER_URL")
-	sessionID   = os.Getenv("SESSION_ID")
-	logFilePath = "/home/steam/gmodserver/garrysmod/console.log"
-	pidFilePath = "/home/steam/gmodserver/garrysmod/gmod.pid"
-	metadataDir = "/home/steam/metadata"
-	scriptDir      = "/home/steam/gmodserver/garrysmod/lua/gluadev"
-	heartbeatPath  = "/home/steam/gmodserver/garrysmod/data/gluadev/heartbeat.txt"
-	scriptCount = 0
+	workerURL     = os.Getenv("WORKER_URL")
+	sessionID     = os.Getenv("SESSION_ID")
+	logFilePath   = "/home/steam/gmodserver/garrysmod/console.log"
+	pidFilePath   = "/home/steam/gmodserver/garrysmod/gmod.pid"
+	metadataDir   = "/home/steam/metadata"
+	scriptDir     = "/home/steam/gmodserver/garrysmod/lua/gluadev"
+	heartbeatPath = "/home/steam/gmodserver/garrysmod/data/gluadev/heartbeat.txt"
+	scriptCount   = 0
 
 	gameBranch   string
 	gameVersion  string
@@ -131,30 +131,31 @@ func awaitServerAndMonitor(ctx context.Context, writeChan chan<- WebSocketMessag
 }
 
 func getGameVersionString() string {
-    versionName := os.Getenv("GMOD_BRANCH")
-    if versionName == "" {
-        versionName = "live"
-    }
+	versionName := os.Getenv("GMOD_BRANCH")
+	if versionName == "" {
+		versionName = "live"
+	}
 
-    versionNameMap := map[string]string{
-        "live":    "public",
-        "x86-64":    "sixty-four",
-        "prerelease": "prerelease",
-        "dev":     "dev",
-        "network-test":     "network-test",
-    }
+	versionNameMap := map[string]string{
+		"live":         "public",
+		"x86-64":       "sixty-four",
+		"prerelease":   "prerelease",
+		"dev":          "dev",
+		"network-test": "network-test",
+	}
 
-    if version, ok := versionNameMap[versionName]; ok {
-        return version
-    } else {
-        log.Printf("Unknown GMOD branch: %s, defaulting to 'public'", versionName)
-        return "public"
-    }
+	if version, ok := versionNameMap[versionName]; ok {
+		return version
+	} else {
+		log.Printf("Unknown GMOD branch: %s, defaulting to 'public'", versionName)
+		return "public"
+	}
 }
 
 var nonAlphanum = regexp.MustCompile("[^a-zA-Z0-9]+")
+
 func cleanFileName(fileName string) string {
-    sanitized := nonAlphanum.ReplaceAllString(fileName, "")
+	sanitized := nonAlphanum.ReplaceAllString(fileName, "")
 
 	// Check if the resulting string is empty.
 	if sanitized == "" {
@@ -207,7 +208,7 @@ func waitForAndReadPID(ctx context.Context, path string, timeout time.Duration) 
 }
 
 func connectToWorker(ctx context.Context) (*websocket.Conn, error) {
-    versionString := getGameVersionString()
+	versionString := getGameVersionString()
 
 	u, err := url.Parse(workerURL)
 	if err != nil {
@@ -511,39 +512,39 @@ func listenForCommands(ctx context.Context, c *websocket.Conn) {
 
 			msg := result.msg
 			switch msg.Type {
-                case "COMMAND":
-                    var command string
-                    if err := json.Unmarshal(msg.Payload, &command); err != nil {
-                        log.Printf("Error unmarshalling command payload: %v", err)
-                        continue
-                    }
+			case "COMMAND":
+				var command string
+				if err := json.Unmarshal(msg.Payload, &command); err != nil {
+					log.Printf("Error unmarshalling command payload: %v", err)
+					continue
+				}
 
-                    log.Printf("Executing command: %s", command)
-                    cmd := exec.Command("screen", "-S", "gmod", "-X", "stuff", command+"\n")
-                    if err := cmd.Run(); err != nil {
-                        log.Printf("Error executing command: %v", err)
-                    }
-                case "SCRIPT":
-                    var script ScriptPayload
-                    if err := json.Unmarshal(msg.Payload, &script); err != nil {
-                        log.Printf("Error unmarshalling script payload: %v", err)
-                        continue
-                    }
+				log.Printf("Executing command: %s", command)
+				cmd := exec.Command("screen", "-S", "gmod", "-X", "stuff", command+"\n")
+				if err := cmd.Run(); err != nil {
+					log.Printf("Error executing command: %v", err)
+				}
+			case "SCRIPT":
+				var script ScriptPayload
+				if err := json.Unmarshal(msg.Payload, &script); err != nil {
+					log.Printf("Error unmarshalling script payload: %v", err)
+					continue
+				}
 
-                    scriptCount++
-                    cleanName := cleanFileName(script.Name)
-                    nameWithCount := fmt.Sprintf("%s_%d.lua", cleanName, scriptCount)
+				scriptCount++
+				cleanName := cleanFileName(script.Name)
+				nameWithCount := fmt.Sprintf("%s_%d.lua", cleanName, scriptCount)
 
-                    scriptPath := filepath.Join(scriptDir, nameWithCount)
-                    contents := []byte(script.Content)
+				scriptPath := filepath.Join(scriptDir, nameWithCount)
+				contents := []byte(script.Content)
 
-                    log.Printf("Saving Script to : %s", scriptPath)
+				log.Printf("Saving Script to : %s", scriptPath)
 
-                    if err := os.WriteFile(scriptPath, contents, 0644); err != nil {
-                        log.Printf("Error writing script file: %v", err)
-                        continue
-                    }
-            }
+				if err := os.WriteFile(scriptPath, contents, 0644); err != nil {
+					log.Printf("Error writing script file: %v", err)
+					continue
+				}
+			}
 		}
 	}
 }

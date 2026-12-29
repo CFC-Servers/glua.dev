@@ -22,6 +22,7 @@ const buckets = new Map<string, { windowStart: number; used: number; suppressed:
 function throttle(key: string): number {
   const now = Date.now();
   let bucket = buckets.get(key);
+
   if (!bucket || now - bucket.windowStart > THROTTLE_WINDOW_MS) {
     const suppressed = bucket?.suppressed ?? 0;
     bucket = { windowStart: now, used: 0, suppressed: 0 };
@@ -29,26 +30,34 @@ function throttle(key: string): number {
     if (buckets.size > 500) buckets.delete(buckets.keys().next().value as string);
     if (suppressed > 0) return suppressed;
   }
+
   if (bucket.used < THROTTLE_MAX_PER_WINDOW) {
     bucket.used++;
     return 0;
   }
+
   bucket.suppressed++;
   return -1;
 }
 
 export const notify = {
   sessionStarted: (env: Env, event: SessionStartedEvent) => post(env, { embeds: [buildSessionStartedEmbed(event)] }),
+
   sessionEnded: (env: Env, event: SessionEndedEvent) => post(env, { embeds: [buildSessionEndedEmbed(event)] }),
+
   queueEntered: (env: Env, event: QueueEnteredEvent) => post(env, { embeds: [buildQueueEnteredEmbed(event)] }),
+
   error: (env: Env, event: ErrorEvent) => {
     const suppressed = throttle(`error:${event.where}:${event.sessionId ?? ""}`);
     if (suppressed < 0) return Promise.resolve();
+
     return post(env, { embeds: [buildErrorEmbed(suppressed > 0 ? { ...event, suppressed } : event)] });
   },
+
   warning: (env: Env, event: WarningEvent) => {
     const suppressed = throttle(`warning:${event.title}`);
     if (suppressed < 0) return Promise.resolve();
+
     return post(env, { embeds: [buildWarningEmbed(suppressed > 0 ? { ...event, suppressed } : event)] });
   },
 } as const;
