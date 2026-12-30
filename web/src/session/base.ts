@@ -33,6 +33,8 @@ import type { McpResult, McpStatus, RunOutcome, SessionState } from "./types";
 const stripAnsi = (line: string) => line.replace(/\u001b\[[0-9;]*m/g, "");
 /** Printed by docker/harness.lua right before it runs a script */
 const SCRIPT_START_MARKER = "[GLuaDev] INFO: Executing: ";
+/** Part of the error @cloudflare/containers throws when it gives up on getting an instance */
+const NO_INSTANCE_ERROR = "no container instance";
 const MAX_SCRIPT_NAME_LENGTH = 64;
 const LSP_MAX_MESSAGE_BYTES = 1 << 20;
 const lspEncoder = new TextEncoder();
@@ -578,7 +580,9 @@ export class BaseSession extends Container<Env> {
 
   private async startContainer(sessionId: string) {
     if (this.sessionState !== "PROVISIONING") return;
-    this.agentToken = crypto.randomUUID();
+    // a start that reported failure can still come up later, so every attempt shares one token
+    this.agentToken ??= crypto.randomUUID();
+
     try {
       await this.start({
         envVars: {
@@ -591,7 +595,14 @@ export class BaseSession extends Container<Env> {
       this.systemLog("\u001b[33mContainer started. Waiting for agent...\u001b[0m");
     } catch (e) {
       console.error("Container start error:", e);
-      this.systemLog(`\u001b[31mFailed to start container: ${e instanceof Error ? e.message : String(e)}\u001b[0m`);
+      const message = e instanceof Error ? e.message : String(e);
+
+      if (message.includes(NO_INSTANCE_ERROR)) {
+        await this.retryAfterNoInstance(sessionId);
+        return;
+      }
+
+      this.systemLog(`\u001b[31mFailed to start container: ${message}\u001b[0m`);
       this.notifyAsync(
         notify.error(this.env, {
           where: "startContainer",
@@ -603,6 +614,15 @@ export class BaseSession extends Container<Env> {
       );
       await this.closeSession("container_start_failed");
     }
+  }
+
+  /** Keeps trying until an instance frees up or checkProvisioning closes the session */
+  private async retryAfterNoInstance(sessionId: string): Promise<void> {
+    const delay = SESSION_TIMING.noInstanceRetryDelay;
+    this.systemLog(`\u001b[33mNo free container yet, trying again in ${delay / 1000}s...\u001b[0m`);
+
+    await scheduler.wait(delay);
+    void this.startContainer(sessionId);
   }
 
   override async onStop(params: { exitCode: number; reason: "exit" | "runtime_signal" }): Promise<void> {

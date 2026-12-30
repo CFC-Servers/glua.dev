@@ -19,6 +19,8 @@ export const SESSION_TIMING = {
   activityPing: 30_000,
   /** Ceiling on the whole PROVISIONING phase, retries included */
   provisioningBudget: 150_000,
+  /** Pause between start attempts while Cloudflare has no container instance to give us */
+  noInstanceRetryDelay: 3_000,
 } as const;
 
 export interface SessionProfile {
