@@ -36,6 +36,10 @@ export const AGENT_PLAN_LIMITS = {
     concurrentSessions: 1,
     sessionsPerDay: 20,
   },
+  trusted: {
+    concurrentSessions: AGENT_CAPACITY.maxTotal,
+    sessionsPerDay: 10_000,
+  },
 } as const satisfies Record<string, { concurrentSessions: number; sessionsPerDay: number }>;
 
 export type AgentPlan = keyof typeof AGENT_PLAN_LIMITS;

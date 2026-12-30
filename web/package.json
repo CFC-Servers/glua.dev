@@ -10,6 +10,7 @@
 		"deploy": "wrangler deploy",
 		"deploy-prod": "node --env-file=.env scripts/deploy-prod.mjs",
 		"prod-alert": "node --env-file=.env scripts/prod-alert.mjs",
+		"trust-user": "node scripts/trust-user.mjs",
 		"dev": "wrangler dev",
 		"dev:mcp": "wrangler dev -c wrangler.mcp.jsonc --port 8976",
 		"deploy:mcp": "wrangler deploy -c wrangler.mcp.jsonc",
