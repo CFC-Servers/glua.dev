@@ -2,8 +2,9 @@
 	"name": "glua-dev",
 	"version": "0.0.0",
 	"private": true,
+	"packageManager": "pnpm@12.31.0",
 	"engines": {
-		"node": ">=22"
+		"node": ">=26"
 	},
 	"scripts": {
 		"deploy": "wrangler deploy",
@@ -13,13 +14,13 @@
 		"dev:mcp": "wrangler dev -c wrangler.mcp.jsonc --port 8976",
 		"deploy:mcp": "wrangler deploy -c wrangler.mcp.jsonc",
 		"start": "wrangler dev",
-		"dev:frontend": "npm run dev --prefix frontend",
-		"build": "npm run build --prefix frontend",
-		"build:deploy": "npm run build && npm run deploy",
+		"dev:frontend": "pnpm --filter frontend dev",
+		"build": "pnpm --filter frontend build",
+		"build:deploy": "pnpm run build && pnpm run deploy",
 		"lint": "biome check src/ shared/",
 		"lint:fix": "biome check --write src/ shared/",
 		"typecheck": "tsc --noEmit",
-		"check": "npm run lint && npm run typecheck && npm run check --prefix frontend"
+		"check": "pnpm run lint && pnpm run typecheck && pnpm --filter frontend check"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.4.11",
@@ -33,10 +34,5 @@
 		"@modelcontextprotocol/server": "^2.4.0",
 		"agents": "^0.37.1",
 		"zod": "^4.6.7"
-	},
-	"allowScripts": {
-		"core-js-pure": false,
-		"esbuild": false,
-		"workerd": false
 	}
 }

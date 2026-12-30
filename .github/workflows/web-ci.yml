@@ -21,36 +21,35 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+
       - uses: actions/setup-node@v7
         with:
           node-version-file: web/.nvmrc
-          cache: npm
-          cache-dependency-path: |
-            web/package-lock.json
-            web/frontend/package-lock.json
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
 
-      - name: Install worker deps
-        run: npm ci
-
-      - name: Install frontend deps
-        run: npm ci --prefix frontend
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Lint
-        run: npm run lint
+        run: pnpm run lint
 
       - name: Typecheck frontend
-        run: npm run check --prefix frontend
+        run: pnpm --filter frontend check
 
       - name: Test frontend
-        run: npm test --prefix frontend
+        run: pnpm --filter frontend test
 
       - name: Build frontend
-        run: npm run build --prefix frontend
+        run: pnpm --filter frontend build
         env:
           VITE_TURNSTILE_SITEKEY: ${{ vars.VITE_TURNSTILE_SITEKEY }}
 
       - name: Build worker (dry-run)
-        run: npx wrangler deploy --dry-run
+        run: pnpm exec wrangler deploy --dry-run
 
       - name: Build MCP worker (dry-run)
-        run: npm run deploy:mcp -- --dry-run
+        run: pnpm run deploy:mcp --dry-run

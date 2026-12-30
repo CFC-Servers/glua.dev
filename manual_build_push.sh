@@ -41,7 +41,7 @@ docker builder prune -f
 
 
 python3 ./docker/make_split.py glua-dev-public:cf glua-dev-public:cf
-npx wrangler -c ./web containers push glua-dev-public:cf
+pnpm --dir web exec wrangler containers push glua-dev-public:cf
 docker image rm glua-dev-public:cf
 docker builder prune -f
 
@@ -54,7 +54,7 @@ docker image rm glua-dev-sixtyfour-fat
 docker builder prune -f
 
 python3 ./docker/make_split.py glua-dev-sixtyfour:cf glua-dev-sixtyfour:cf
-npx wrangler -c ./web containers push glua-dev-sixtyfour:cf
+pnpm --dir web exec wrangler containers push glua-dev-sixtyfour:cf
 docker image rm glua-dev-sixtyfour:cf
 docker builder prune -f
 
@@ -67,7 +67,7 @@ docker image rm glua-dev-dev-fat
 docker builder prune -f
 
 python3 ./docker/make_split.py glua-dev-dev:cf glua-dev-dev:cf
-npx wrangler -c ./web containers push glua-dev-dev:cf
+pnpm --dir web exec wrangler containers push glua-dev-dev:cf
 docker image rm glua-dev-dev:cf
 docker builder prune -f
 
@@ -80,14 +80,14 @@ docker image rm glua-dev-prerelease-fat
 docker builder prune -f
 
 python3 ./docker/make_split.py glua-dev-prerelease:cf glua-dev-prerelease:cf
-npx wrangler -c ./web containers push glua-dev-prerelease:cf
+pnpm --dir web exec wrangler containers push glua-dev-prerelease:cf
 docker image rm glua-dev-prerelease:cf
 docker builder prune -f
 
 
 echo "Pushed all images to Cloudflare registry"
 
-npx wrangler -c ./web containers images list
+pnpm --dir web exec wrangler containers images list
 
 rm ./struct.txt
 rm ./raw_version_output.txt

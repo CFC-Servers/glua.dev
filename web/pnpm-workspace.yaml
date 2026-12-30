@@ -1,0 +1,9 @@
+packages:
+  - frontend
+
+engineStrict: true
+
+allowBuilds:
+  core-js-pure: false
+  esbuild: false
+  workerd: false

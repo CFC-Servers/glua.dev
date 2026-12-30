@@ -151,14 +151,17 @@ runs:
         python3 "${{ inputs.path }}/docker/make_split.py" "$cfTag" "$cfTag"
         echo "tag=$cfTag" >> "$GITHUB_OUTPUT"
 
+    - name: Set up pnpm
+      uses: pnpm/action-setup@v6
+      with:
+        package_json_file: ${{ inputs.path }}/web/package.json
+
     - name: Set up Node
       uses: actions/setup-node@v7
       with:
         node-version-file: ${{ inputs.path }}/web/.nvmrc
-        cache: npm
-        cache-dependency-path: |
-          ${{ inputs.path }}/web/package-lock.json
-          ${{ inputs.path }}/web/frontend/package-lock.json
+        cache: pnpm
+        cache-dependency-path: ${{ inputs.path }}/web/pnpm-lock.yaml
 
     - name: Smoke test the language server in the split image
       shell: bash
@@ -167,7 +170,7 @@ runs:
         SPLIT_IMAGE: ${{ steps.split.outputs.tag }}
       run: |
         cd "${{ inputs.path }}/web"
-        npm ci
+        pnpm install --frozen-lockfile
 
         luals=$(docker image inspect --format '{{range .Config.Env}}{{if eq (index (split . "=") 0) "LSP_BIN"}}{{index (split . "=") 1}}{{end}}{{end}}' "$SPLIT_IMAGE")
         : "${luals:?The split image must declare LSP_BIN}"
@@ -205,8 +208,10 @@ runs:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare_token }}
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare_account_id }}
       run: |
+        cd "${{ inputs.path }}/web"
+
         start=$SECONDS
-        npx wrangler@4.82.2 containers push "${{ steps.split.outputs.tag }}"
+        pnpm exec wrangler containers push "${{ steps.split.outputs.tag }}"
         echo "::notice::Cloudflare push took $((SECONDS - start))s"
 
     - name: Deploy Worker to roll out new container image
@@ -217,6 +222,5 @@ runs:
         VITE_TURNSTILE_SITEKEY: ${{ inputs.turnstile_sitekey }}
       run: |
         cd "${{ inputs.path }}/web"
-        npm ci --prefix frontend
-        npm run build
-        npx wrangler deploy
+        pnpm run build
+        pnpm run deploy

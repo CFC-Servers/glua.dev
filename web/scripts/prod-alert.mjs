@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Sends a message that the worker will broadcast to every active session.
-// Usage: npm run prod-alert -- "Your message (ANSI escapes allowed)"
+// Usage: pnpm run prod-alert "Your message (ANSI escapes allowed)"
 
 const message = process.argv.slice(2).join(" ");
 if (!message) {
-  console.error('Usage: npm run prod-alert -- "message to broadcast"');
+  console.error('Usage: pnpm run prod-alert "message to broadcast"');
   process.exit(1);
 }
 

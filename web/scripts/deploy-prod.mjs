@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Warns active sessions that a deploy is incoming, waits, then deploys.
-// Usage: npm run deploy-prod
+// Usage: pnpm run deploy-prod
 
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
@@ -22,7 +22,7 @@ function run(command, args) {
 }
 
 console.log(`[deploy-prod] building frontend…`);
-await run("npm", ["run", "build"]);
+await run("pnpm", ["run", "build"]);
 
 console.log(`[deploy-prod] broadcasting heads-up to active sessions…`);
 try {
@@ -35,8 +35,8 @@ console.log(`[deploy-prod] waiting ${GRACE_SECONDS}s so users can read the messa
 await new Promise((r) => setTimeout(r, GRACE_SECONDS * 1000));
 
 console.log(`[deploy-prod] running wrangler deploy`);
-await run("npx", ["wrangler", "deploy"]);
+await run("pnpm", ["run", "deploy"]);
 
 // The MCP worker calls RPC methods on the main one, so it deploys second
 console.log(`[deploy-prod] deploying the MCP worker`);
-await run("npm", ["run", "deploy:mcp"]);
+await run("pnpm", ["run", "deploy:mcp"]);
